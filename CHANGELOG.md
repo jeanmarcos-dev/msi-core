@@ -17,6 +17,23 @@ Versions follow [`VERSIONING.md`](VERSIONING.md). Dates are the tag dates.
 
 ---
 
+# msi-core — unreleased
+
+### Reservation compensation arguments accept SKUs that contain a colon
+
+`bin/magento inventory:reservation:list-inconsistencies -r` prints one compensation per line as
+`<increment_id>:<sku>:<quantity>:<stock_id>`, and `inventory:reservation:create-compensations`
+parsed those lines with a greedy regex. When a SKU contained a colon (`:`), part of the SKU was
+absorbed into the order increment ID, so the order lookup failed and the compensation could not be
+created. The parser now reads the increment ID up to the first colon and the quantity and stock ID
+as numbers from the end, leaving everything in between as the SKU (increment IDs containing a colon
+are no longer supported). Taken from
+[magento/inventory#3485](https://github.com/magento/inventory/pull/3485) by
+[thai2301](https://github.com/thai2301), with its unit test, and fixes
+[magento/inventory#3470](https://github.com/magento/inventory/issues/3470).
+
+---
+
 # msi-core 1.2.3 — 2026-11-17
 
 The main fixes, both for in-store pickup and both taken from upstream: a pickup location search
