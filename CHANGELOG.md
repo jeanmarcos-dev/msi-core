@@ -32,6 +32,19 @@ are no longer supported). Taken from
 [thai2301](https://github.com/thai2301), with its unit test, and fixes
 [magento/inventory#3470](https://github.com/magento/inventory/issues/3470).
 
+### Each quote item's backorder quantity is capped at its own quantity
+
+When the same product appeared in more than one quote item (for example with different custom
+options) and the total exceeded stock, `GetBackorder` assigned the cumulative backorder quantity
+of the whole quote to every item after the first — reporting 10 and 30 instead of 10 and 20 for
+two items of 20 against stock 10 — and saved those inflated numbers to
+`sales_order_item.qty_backordered`. The backorder quantity and the customer notification message
+are now capped at the item's own quantity, matching legacy `StockStateProvider`. Single-item carts
+are unaffected. Taken from
+[magento/inventory#3487](https://github.com/magento/inventory/pull/3487) by
+[thai2301](https://github.com/thai2301), with its unit test, and fixes
+[magento/inventory#3446](https://github.com/magento/inventory/issues/3446).
+
 ---
 
 # msi-core 1.2.3 — 2026-11-17
