@@ -11,6 +11,7 @@ use Magento\Catalog\Api\ProductRepositoryInterface;
 use Magento\Framework\Api\SearchCriteriaBuilder;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\App\RequestInterface;
+use Magento\Framework\App\ResourceConnection;
 use Magento\Framework\ObjectManagerInterface;
 use Magento\Framework\Registry;
 use Magento\InventoryInStorePickupSalesApi\Api\NotifyOrdersAreReadyForPickupInterface;
@@ -236,29 +237,44 @@ class NotifyOrdersAreReadyForPickupTest extends \PHPUnit\Framework\TestCase
      */
     public function testExecuteForOrderWithDeletedProduct()
     {
-        $sourceId = 'eu-2';
-        $createdOrder = $this->getCreatedOrder();
-        $this->setPickupLocation($createdOrder, $sourceId);
-        $this->deleteProduct('SKU-2');
+        try {
+            $sourceId = 'eu-2';
+            $createdOrder = $this->getCreatedOrder();
+            $this->setPickupLocation($createdOrder, $sourceId);
+            $this->deleteProduct('SKU-2');
 
-        // @see \Magento\InventoryShipping\Plugin\Sales\Shipment\AssignSourceCodeToShipmentPlugin::afterCreate
-        $this->request->setParams(['sourceCode' => $sourceId]);
+            // @see \Magento\InventoryShipping\Plugin\Sales\Shipment\AssignSourceCodeToShipmentPlugin::afterCreate
+            $this->request->setParams(['sourceCode' => $sourceId]);
 
-        $orderId = (int)$createdOrder->getEntityId();
-        $result = $this->notifyOrderIsReadyForPickup->execute([$orderId]);
+            $orderId = (int)$createdOrder->getEntityId();
+            $result = $this->notifyOrderIsReadyForPickup->execute([$orderId]);
 
-        $this->assertTrue($result->isSuccessful(), json_encode($result->getErrors()));
-        /** @var ShipmentInterface $createdShipment */
-        $createdShipment = $this->getCreatedShipment($orderId);
-        $shippedSkus = array_map(
-            function (ShipmentItemInterface $shipmentItem): string {
-                return $shipmentItem->getSku();
-            },
-            array_values($createdShipment->getItems())
-        );
-        $this->assertEquals(['SKU-1', 'SKU-2'], $shippedSkus);
-        $message = $this->transportBuilder->getSentMessage();
-        $this->assertEquals("Your store_view_eu_website order is ready for pickup", $message->getSubject());
+            $this->assertTrue($result->isSuccessful(), json_encode($result->getErrors()));
+            /** @var ShipmentInterface $createdShipment */
+            $createdShipment = $this->getCreatedShipment($orderId);
+            $shippedSkus = array_map(
+                function (ShipmentItemInterface $shipmentItem): string {
+                    return $shipmentItem->getSku();
+                },
+                array_values($createdShipment->getItems())
+            );
+            $this->assertEquals(['SKU-1', 'SKU-2'], $shippedSkus);
+            $message = $this->transportBuilder->getSentMessage();
+            $this->assertEquals("Your store_view_eu_website order is ready for pickup", $message->getSubject());
+        } finally {
+            $this->clearReservations(['SKU-1', 'SKU-2']);
+        }
+    }
+
+    private function clearReservations(array $skus): void
+    {
+        $resource = $this->objectManager->get(ResourceConnection::class);
+        $connection = $resource->getConnection();
+        $connection->delete($resource->getTableName('inventory_reservation'), ['sku IN (?)' => $skus]);
+        $balanceTable = $resource->getTableName('inventory_reservation_order_balance');
+        if ($connection->isTableExists($balanceTable)) {
+            $connection->delete($balanceTable, ['sku IN (?)' => $skus]);
+        }
     }
 
     /**
