@@ -45,6 +45,18 @@ are unaffected. Taken from
 [thai2301](https://github.com/thai2301), with its unit test, and fixes
 [magento/inventory#3446](https://github.com/magento/inventory/issues/3446).
 
+### Partial reindex deletes index rows of numeric SKUs as strings
+
+`IndexDataFiller` builds its SKU lists from array keys, so PHP converts numeric SKUs such as
+`"123"` into integers (`123`). `IndexHandler::cleanIndex()` passed those values straight to
+`DELETE ... WHERE sku IN (?)`, where the adapter leaves integers unquoted (`sku IN (123)`), so
+MySQL's numeric comparison also removed rows such as `123-A`, `123C`, or `123-SET` that were not
+part of the partial reindex and stayed missing until the next full reindex. `cleanIndex()` now
+casts the SKUs to strings before running the delete and invalidating `GetStockItemsDataCache`.
+Adapted from [magento/inventory#3488](https://github.com/magento/inventory/pull/3488) by
+[thai2301](https://github.com/thai2301) for [magento/inventory#3462](https://github.com/magento/inventory/issues/3462)
+(preserving cache invalidation and merging the unit test into `IndexHandlerTest`).
+
 ---
 
 # msi-core 1.2.3 — 2026-11-17

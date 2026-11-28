@@ -128,6 +128,29 @@ class IndexHandlerTest extends TestCase
         $this->assertSame(['delete', 'clean'], $this->calls);
     }
 
+    public function testCleanIndexDeletesSkusAsStrings(): void
+    {
+        $this->connectionMock->expects($this->once())
+            ->method('delete')
+            ->willReturnCallback(function (string $table, array $where): int {
+                $this->assertSame(self::TABLE_NAME, $table);
+                $this->assertSame(['sku IN (?)' => ['123', 'ABC', '0123']], $where);
+                return 3;
+            });
+        $this->stockItemDataCacheMock->expects($this->once())
+            ->method('clean')
+            ->willReturnCallback(function (array $skus, ?int $stockId): void {
+                $this->assertSame(['123', 'ABC', '0123'], $skus);
+                $this->assertNull($stockId);
+            });
+
+        $this->indexHandler->cleanIndex(
+            $this->indexNameMock,
+            new ArrayIterator([123, 'ABC', '0123']),
+            self::CONNECTION_NAME
+        );
+    }
+
     public function testSaveIndexWithoutDocumentsLeavesTheCacheAlone(): void
     {
         $this->connectionMock->expects($this->never())->method('insertOnDuplicate');
