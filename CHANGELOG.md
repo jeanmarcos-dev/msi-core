@@ -57,6 +57,18 @@ Adapted from [magento/inventory#3488](https://github.com/magento/inventory/pull/
 [thai2301](https://github.com/thai2301) for [magento/inventory#3462](https://github.com/magento/inventory/issues/3462)
 (preserving cache invalidation and merging the unit test into `IndexHandlerTest`).
 
+### Ready-for-pickup check skips products deleted from the catalog
+
+"Notify Order is Ready for Pickup" (both in Admin and via
+`POST /V1/order/notify-orders-are-ready-for-pickup`) failed with a fatal PHP `Error`
+(`Call to a member function getExtensionAttributes() on null`) when any ordered product had been
+deleted from the catalog after order placement, blocking shipment creation and email notification.
+`InventoryInStorePickupSales\Model\Order\IsFulfillable::execute()` now skips order items whose
+product is `null`, matching `GetItemsToDeductFromShipment::shouldBeExcluded()`. Taken from
+[magento/inventory#3490](https://github.com/magento/inventory/pull/3490) by
+[iranimij](https://github.com/iranimij), with its unit and integration tests, and fixes
+[magento/inventory#3489](https://github.com/magento/inventory/issues/3489).
+
 ---
 
 # msi-core 1.2.3 — 2026-11-17
