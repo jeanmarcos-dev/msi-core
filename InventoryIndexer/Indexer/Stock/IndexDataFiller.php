@@ -66,7 +66,7 @@ class IndexDataFiller
             $productSkusByTypes = array_fill_keys($uniqueTypes, []);
             foreach ($productTypesBySkus as $sku => $type) {
                 if ($type !== null) {
-                    $productSkusByTypes[$type][] = $sku;
+                    $productSkusByTypes[$type][] = (string)$sku;
                 }
             }
 
@@ -82,15 +82,18 @@ class IndexDataFiller
         } else {
             $data = $this->dataProvider->getData($stockId);
             $this->indexStructureHandler->saveIndex($indexName, new ArrayIterator($data), $connectionName);
-            $composableSkus = array_keys($data);
+            $composableSkus = array_map('strval', array_keys($data));
             $compositeSkusByTypes = [];
         }
 
         $siblingsGroupedByType = $this->siblingProductsProvidersPool->getSiblingsGroupedByType($composableSkus);
         foreach ($siblingsGroupedByType as $productType => $siblingSkus) {
             $compositeSkusByTypes[$productType] = isset($compositeSkusByTypes[$productType])
-                ? array_keys(array_flip($compositeSkusByTypes[$productType]) + array_flip($siblingSkus))
-                : $siblingSkus;
+                ? array_map(
+                    'strval',
+                    array_keys(array_flip($compositeSkusByTypes[$productType]) + array_flip($siblingSkus))
+                )
+                : array_map('strval', $siblingSkus);
         }
 
         $indexAlias = IndexAlias::from($indexName->getAlias()->getValue());
