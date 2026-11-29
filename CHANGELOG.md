@@ -19,6 +19,9 @@ Versions follow [`VERSIONING.md`](VERSIONING.md). Dates are the tag dates.
 
 # msi-core — unreleased
 
+Upstream `magento/inventory` `develop` merged up to `26b0109`, which brings only CI workflow updates
+to this line (`.github/workflows/pr-quality-gates.yml`).
+
 ### Reservation compensation arguments accept SKUs that contain a colon
 
 `bin/magento inventory:reservation:list-inconsistencies -r` prints one compensation per line as
