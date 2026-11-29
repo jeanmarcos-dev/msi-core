@@ -36,6 +36,7 @@ class ValidateTest extends TestCase
     {
         $shipped = ['error' => false];
         $managedShort = ['error' => true, 'messages' => ['Qty of SRI-SIMPLE should be less or equal to 0']];
+        $unmanagedOver = ['error' => true, 'messages' => ['Qty of SRI-UNMANAGED should be less or equal to 1']];
 
         return [
             'a mixed shipment posted as strings' => [
@@ -54,17 +55,33 @@ class ValidateTest extends TestCase
                 [self::item('SRI-SIMPLE', true, 0)],
                 $managedShort,
             ],
+            'an unmanaged item over qty to ship, posted as a string' => [
+                [self::item('SRI-UNMANAGED', 'false', 0, 2)],
+                $unmanagedOver,
+            ],
+            'an unmanaged item over qty to ship, posted as a boolean' => [
+                [self::item('SRI-UNMANAGED', false, 0, 2)],
+                $unmanagedOver,
+            ],
         ];
     }
 
-    private static function item(string $sku, string|bool $isManageStock, int $qtyAvailable): array
-    {
+    private static function item(
+        string $sku,
+        string|bool $isManageStock,
+        int $qtyAvailable,
+        int $qtyToDeduct = 1
+    ): array {
         return [
             'sku' => $sku,
             'qtyToShip' => '1',
             'isManageStock' => $isManageStock,
             'sources' => [
-                ['sourceCode' => 'sri_a', 'qtyAvailable' => (string)$qtyAvailable, 'qtyToDeduct' => '1'],
+                [
+                    'sourceCode' => 'sri_a',
+                    'qtyAvailable' => (string)$qtyAvailable,
+                    'qtyToDeduct' => (string)$qtyToDeduct,
+                ],
             ],
         ];
     }

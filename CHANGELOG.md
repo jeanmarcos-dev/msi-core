@@ -72,6 +72,17 @@ product is `null`, matching `GetItemsToDeductFromShipment::shouldBeExcluded()`. 
 [iranimij](https://github.com/iranimij), with its unit and integration tests, and fixes
 [magento/inventory#3489](https://github.com/magento/inventory/issues/3489).
 
+### Source selection validation reports the applied limit for unmanaged products
+
+When a product with "Manage Stock" set to "No" had a `qtyToDeduct` greater than its `qtyToShip`
+in the source selection step, `SourceSelection\Validate` rejected it with the source's
+`qtyAvailable` (`0`) in the error message instead of `qtyToShip`. The message now shows the limit
+that was actually compared (`$qtyToCompare`). Taken from
+[magento/inventory#3486](https://github.com/magento/inventory/pull/3486) by
+[thai2301](https://github.com/thai2301), completing the remaining detail of
+[magento/inventory#3408](https://github.com/magento/inventory/issues/3408) after
+[msi-core#15](https://github.com/jeanmarcos-dev/msi-core/issues/15).
+
 ---
 
 # msi-core 1.2.3 — 2026-11-17

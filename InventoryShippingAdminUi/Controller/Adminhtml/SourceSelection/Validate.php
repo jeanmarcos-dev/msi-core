@@ -69,7 +69,7 @@ class Validate extends Action implements HttpPostActionInterface
                         }
                         if ((float)$source['qtyToDeduct'] > $qtyToCompare) {
                             throw new LocalizedException(
-                                __('Qty of %1 should be less or equal to %2', $item['sku'], $source['qtyAvailable'])
+                                __('Qty of %1 should be less or equal to %2', $item['sku'], $qtyToCompare)
                             );
                         }
                         $itemsToShip[$item['sku']] = ($itemsToShip[$item['sku']] ?? 0) + $source['qtyToDeduct'];
