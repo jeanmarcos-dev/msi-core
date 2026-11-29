@@ -83,6 +83,17 @@ that was actually compared (`$qtyToCompare`). Taken from
 [magento/inventory#3408](https://github.com/magento/inventory/issues/3408) after
 [msi-core#15](https://github.com/jeanmarcos-dev/msi-core/issues/15).
 
+### Stock indexer keeps numeric SKUs as strings in every `SELECT ... WHERE sku IN (?)` query
+
+Following the `DELETE` fix in `IndexHandler::cleanIndex()`, `IndexDataFiller::fillIndex()` still
+converted numeric SKUs (such as `"123"`) to PHP integers when iterating array keys of
+`$productTypesBySkus`, taking `array_keys($data)` on a full reindex, and deduplicating sibling SKUs
+via `array_keys(array_flip(...))`. Passing unquoted integers into `DataProvider::getData()`,
+`SiblingProductsProvider::getSkus()`, and `DataProvider::getSiblingsData()` caused MySQL numeric
+comparison against `VARCHAR` `sku` columns, preventing index usage on `sku` and matching unrelated
+prefixed SKUs (such as `123-A` or `123-SET`). `IndexDataFiller` now casts SKU lists back to
+`string[]` at all three boundaries.
+
 ---
 
 # msi-core 1.2.3 — 2026-11-17

@@ -500,6 +500,84 @@ class IndexDataFillerTest extends TestCase
         );
     }
 
+    public function testPartialReindexPassesNumericSkusAsStringsToEveryQueryAndClean(): void
+    {
+        $this->getProductTypesBySkusMock->method('execute')->willReturn([
+            '123' => 'simple',
+            '0123' => 'simple',
+            '456' => 'configurable',
+        ]);
+        $this->dataProviderMock->expects(self::once())
+            ->method('getData')
+            ->willReturnCallback(function (int $stockId, array $skus): array {
+                self::assertSame(2, $stockId);
+                self::assertSame(['123', '0123'], $skus);
+                return [
+                    '123' => ['sku' => '123', 'quantity' => 5, 'is_salable' => true],
+                    '0123' => ['sku' => '0123', 'quantity' => 3, 'is_salable' => true],
+                ];
+            });
+        $this->siblingProductsProvidersPoolMock->expects(self::once())
+            ->method('getSiblingsGroupedByType')
+            ->willReturnCallback(function (array $skus): array {
+                self::assertSame(['123', '0123'], $skus);
+                return ['configurable' => ['456', '789']];
+            });
+        $this->dataProviderMock->expects(self::once())
+            ->method('getSiblingsData')
+            ->willReturnCallback(function (int $stockId, string $type, array $skus): array {
+                self::assertSame(2, $stockId);
+                self::assertSame('configurable', $type);
+                self::assertSame(['456', '789'], $skus);
+                return [
+                    '456' => ['sku' => '456', 'quantity' => 0, 'is_salable' => true],
+                    '789' => ['sku' => '789', 'quantity' => 0, 'is_salable' => true],
+                ];
+            });
+        $cleanedBatches = [];
+        $this->indexStructureHandlerMock->expects(self::exactly(2))
+            ->method('cleanIndex')
+            ->willReturnCallback(function (IndexName $indexName, \Traversable $documents) use (&$cleanedBatches): void {
+                $cleanedBatches[] = iterator_to_array($documents, false);
+            });
+
+        $this->indexDataFiller->fillIndex(
+            $this->createIndexName(),
+            $this->createSkuListInStock(2, ['123', '0123', '456']),
+            $this->connectionName
+        );
+
+        self::assertSame([['123', '0123'], ['456', '789']], $cleanedBatches);
+    }
+
+    public function testFullReindexPassesNumericSkusAsStringsToSiblingProviders(): void
+    {
+        $this->dataProviderMock->method('getData')->with(2)->willReturn([
+            '123' => ['sku' => '123', 'quantity' => 10, 'is_salable' => true],
+            '0123' => ['sku' => '0123', 'quantity' => 5, 'is_salable' => true],
+        ]);
+        $this->siblingProductsProvidersPoolMock->expects(self::once())
+            ->method('getSiblingsGroupedByType')
+            ->willReturnCallback(function (array $skus): array {
+                self::assertSame(['123', '0123'], $skus);
+                return ['configurable' => [456]];
+            });
+        $this->dataProviderMock->expects(self::once())
+            ->method('getSiblingsData')
+            ->willReturnCallback(function (int $stockId, string $type, array $skus): array {
+                self::assertSame(2, $stockId);
+                self::assertSame('configurable', $type);
+                self::assertSame(['456'], $skus);
+                return ['456' => ['sku' => '456', 'quantity' => 0, 'is_salable' => true]];
+            });
+
+        $this->indexDataFiller->fillIndex(
+            $this->createIndexName(),
+            $this->createSkuListInStock(2, []),
+            $this->connectionName
+        );
+    }
+
     private function createIndexName(): IndexName
     {
         $aliasMock = $this->createMock(IndexAliasModel::class);
