@@ -17,10 +17,36 @@ Versions follow [`VERSIONING.md`](VERSIONING.md). Dates are the tag dates.
 
 ---
 
-# msi-core — unreleased
+# msi-core 1.2.4 — 2026-11-29
+
+The main fixes, five taken or adapted from upstream plus a follow-up in the stock indexer:
+`inventory:reservation:create-compensations` accepts SKUs containing a colon
+([magento/inventory#3485](https://github.com/magento/inventory/pull/3485)), multi-line quote items
+for the same product cap each item's backorder quantity at its own quantity
+([magento/inventory#3487](https://github.com/magento/inventory/pull/3487)), partial and full stock
+reindexing keep numeric SKUs as strings across both `DELETE` and `SELECT` queries
+([magento/inventory#3488](https://github.com/magento/inventory/pull/3488) plus `IndexDataFiller`),
+"Notify Order is Ready for Pickup" skips ordered products deleted from the catalog instead of
+failing with a fatal error ([magento/inventory#3490](https://github.com/magento/inventory/pull/3490)),
+and source selection validation reports the applied `qtyToShip` limit for unmanaged products
+([magento/inventory#3486](https://github.com/magento/inventory/pull/3486)).
 
 Upstream `magento/inventory` `develop` merged up to `26b0109`, which brings only CI workflow updates
 to this line (`.github/workflows/pr-quality-gates.yml`).
+
+When upgrading from 1.2.3:
+
+- Deploy as usual. Nothing changes in the database.
+- `inventory:reservation:create-compensations` no longer supports order increment IDs containing a
+  colon (`:`), so SKUs with colons can be parsed unambiguously.
+- Multi-line carts sharing a SKU with backorders enabled report and save each item's own backorder
+  quantity instead of the cumulative quote total.
+- Partial stock reindex of a numeric SKU no longer deletes unrelated prefixed SKUs (such as
+  `123-A` or `123-SET`), and `IndexDataFiller` queries keep string SKU comparisons so MySQL can
+  use the `sku` index.
+- In-Store Pickup orders containing a product deleted after order placement can now be notified and
+  shipped instead of returning HTTP 500.
+- No public method or constructor signature changes.
 
 ### Reservation compensation arguments accept SKUs that contain a colon
 
