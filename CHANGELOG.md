@@ -17,6 +17,111 @@ Versions follow [`VERSIONING.md`](VERSIONING.md). Dates are the tag dates.
 
 ---
 
+# msi-core 1.2.4 — 2026-11-29
+
+The main fixes, five taken or adapted from upstream plus a follow-up in the stock indexer:
+`inventory:reservation:create-compensations` accepts SKUs containing a colon
+([magento/inventory#3485](https://github.com/magento/inventory/pull/3485)), multi-line quote items
+for the same product cap each item's backorder quantity at its own quantity
+([magento/inventory#3487](https://github.com/magento/inventory/pull/3487)), partial and full stock
+reindexing keep numeric SKUs as strings across both `DELETE` and `SELECT` queries
+([magento/inventory#3488](https://github.com/magento/inventory/pull/3488) plus `IndexDataFiller`),
+"Notify Order is Ready for Pickup" skips ordered products deleted from the catalog instead of
+failing with a fatal error ([magento/inventory#3490](https://github.com/magento/inventory/pull/3490)),
+and source selection validation reports the applied `qtyToShip` limit for unmanaged products
+([magento/inventory#3486](https://github.com/magento/inventory/pull/3486)).
+
+Upstream `magento/inventory` `develop` merged up to `26b0109`, which brings only CI workflow updates
+to this line (`.github/workflows/pr-quality-gates.yml`).
+
+When upgrading from 1.2.3:
+
+- Deploy as usual. Nothing changes in the database.
+- `inventory:reservation:create-compensations` no longer supports order increment IDs containing a
+  colon (`:`), so SKUs with colons can be parsed unambiguously.
+- Multi-line carts sharing a SKU with backorders enabled report and save each item's own backorder
+  quantity instead of the cumulative quote total.
+- Partial stock reindex of a numeric SKU no longer deletes unrelated prefixed SKUs (such as
+  `123-A` or `123-SET`), and `IndexDataFiller` queries keep string SKU comparisons so MySQL can
+  use the `sku` index.
+- In-Store Pickup orders containing a product deleted after order placement can now be notified and
+  shipped instead of returning HTTP 500.
+- No public method or constructor signature changes.
+
+### Reservation compensation arguments accept SKUs that contain a colon
+
+`bin/magento inventory:reservation:list-inconsistencies -r` prints one compensation per line as
+`<increment_id>:<sku>:<quantity>:<stock_id>`, and `inventory:reservation:create-compensations`
+parsed those lines with a greedy regex. When a SKU contained a colon (`:`), part of the SKU was
+absorbed into the order increment ID, so the order lookup failed and the compensation could not be
+created. The parser now reads the increment ID up to the first colon and the quantity and stock ID
+as numbers from the end, leaving everything in between as the SKU (increment IDs containing a colon
+are no longer supported). Taken from
+[magento/inventory#3485](https://github.com/magento/inventory/pull/3485) by
+[thai2301](https://github.com/thai2301), with its unit test, and fixes
+[magento/inventory#3470](https://github.com/magento/inventory/issues/3470).
+
+### Each quote item's backorder quantity is capped at its own quantity
+
+When the same product appeared in more than one quote item (for example with different custom
+options) and the total exceeded stock, `GetBackorder` assigned the cumulative backorder quantity
+of the whole quote to every item after the first — reporting 10 and 30 instead of 10 and 20 for
+two items of 20 against stock 10 — and saved those inflated numbers to
+`sales_order_item.qty_backordered`. The backorder quantity and the customer notification message
+are now capped at the item's own quantity, matching legacy `StockStateProvider`. Single-item carts
+are unaffected. Taken from
+[magento/inventory#3487](https://github.com/magento/inventory/pull/3487) by
+[thai2301](https://github.com/thai2301), with its unit test, and fixes
+[magento/inventory#3446](https://github.com/magento/inventory/issues/3446).
+
+### Partial reindex deletes index rows of numeric SKUs as strings
+
+`IndexDataFiller` builds its SKU lists from array keys, so PHP converts numeric SKUs such as
+`"123"` into integers (`123`). `IndexHandler::cleanIndex()` passed those values straight to
+`DELETE ... WHERE sku IN (?)`, where the adapter leaves integers unquoted (`sku IN (123)`), so
+MySQL's numeric comparison also removed rows such as `123-A`, `123C`, or `123-SET` that were not
+part of the partial reindex and stayed missing until the next full reindex. `cleanIndex()` now
+casts the SKUs to strings before running the delete and invalidating `GetStockItemsDataCache`.
+Adapted from [magento/inventory#3488](https://github.com/magento/inventory/pull/3488) by
+[thai2301](https://github.com/thai2301) for [magento/inventory#3462](https://github.com/magento/inventory/issues/3462)
+(preserving cache invalidation and merging the unit test into `IndexHandlerTest`).
+
+### Ready-for-pickup check skips products deleted from the catalog
+
+"Notify Order is Ready for Pickup" (both in Admin and via
+`POST /V1/order/notify-orders-are-ready-for-pickup`) failed with a fatal PHP `Error`
+(`Call to a member function getExtensionAttributes() on null`) when any ordered product had been
+deleted from the catalog after order placement, blocking shipment creation and email notification.
+`InventoryInStorePickupSales\Model\Order\IsFulfillable::execute()` now skips order items whose
+product is `null`, matching `GetItemsToDeductFromShipment::shouldBeExcluded()`. Taken from
+[magento/inventory#3490](https://github.com/magento/inventory/pull/3490) by
+[iranimij](https://github.com/iranimij), with its unit and integration tests, and fixes
+[magento/inventory#3489](https://github.com/magento/inventory/issues/3489).
+
+### Source selection validation reports the applied limit for unmanaged products
+
+When a product with "Manage Stock" set to "No" had a `qtyToDeduct` greater than its `qtyToShip`
+in the source selection step, `SourceSelection\Validate` rejected it with the source's
+`qtyAvailable` (`0`) in the error message instead of `qtyToShip`. The message now shows the limit
+that was actually compared (`$qtyToCompare`). Taken from
+[magento/inventory#3486](https://github.com/magento/inventory/pull/3486) by
+[thai2301](https://github.com/thai2301), completing the remaining detail of
+[magento/inventory#3408](https://github.com/magento/inventory/issues/3408) after
+[msi-core#15](https://github.com/jeanmarcos-dev/msi-core/issues/15).
+
+### Stock indexer keeps numeric SKUs as strings in every `SELECT ... WHERE sku IN (?)` query
+
+Following the `DELETE` fix in `IndexHandler::cleanIndex()`, `IndexDataFiller::fillIndex()` still
+converted numeric SKUs (such as `"123"`) to PHP integers when iterating array keys of
+`$productTypesBySkus`, taking `array_keys($data)` on a full reindex, and deduplicating sibling SKUs
+via `array_keys(array_flip(...))`. Passing unquoted integers into `DataProvider::getData()`,
+`SiblingProductsProvider::getSkus()`, and `DataProvider::getSiblingsData()` caused MySQL numeric
+comparison against `VARCHAR` `sku` columns, preventing index usage on `sku` and matching unrelated
+prefixed SKUs (such as `123-A` or `123-SET`). `IndexDataFiller` now casts SKU lists back to
+`string[]` at all three boundaries.
+
+---
+
 # msi-core 1.2.3 — 2026-11-17
 
 The main fixes, both for in-store pickup and both taken from upstream: a pickup location search

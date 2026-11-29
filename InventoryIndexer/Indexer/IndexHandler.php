@@ -111,7 +111,7 @@ class IndexHandler implements IndexHandlerInterface
     {
         $connection = $this->resourceConnection->getConnection($connectionName);
         $tableName = $this->indexNameResolver->resolveName($indexName);
-        $skus = iterator_to_array($documents);
+        $skus = array_map('strval', iterator_to_array($documents, false));
         $connection->delete($tableName, ['sku IN (?)' => $skus]);
         $this->stockItemDataCache->clean($skus, null);
     }
