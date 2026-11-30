@@ -101,23 +101,44 @@ class DistributeCompensationToSources
 
         usort(
             $outstanding,
-            static function (array $left, array $right) use ($priorityOrder, $preferredSourceCode): int {
-                if ($preferredSourceCode !== null && $preferredSourceCode !== '') {
-                    $leftPreferred = $left['source_code'] === $preferredSourceCode ? 0 : 1;
-                    $rightPreferred = $right['source_code'] === $preferredSourceCode ? 0 : 1;
-                    if ($leftPreferred !== $rightPreferred) {
-                        return $leftPreferred <=> $rightPreferred;
-                    }
-                }
-
-                $leftPriority = $priorityOrder[$left['source_code']] ?? PHP_INT_MAX;
-                $rightPriority = $priorityOrder[$right['source_code']] ?? PHP_INT_MAX;
-
-                return $leftPriority <=> $rightPriority ?: $left['source_code'] <=> $right['source_code'];
-            }
+            fn (array $left, array $right): int => $this->compareOutstandingSources(
+                $left['source_code'],
+                $right['source_code'],
+                $priorityOrder,
+                $preferredSourceCode
+            )
         );
 
         return $outstanding;
+    }
+
+    /**
+     * Compare two source codes, placing the preferred source first, then priority order, then code.
+     *
+     * @param string $leftCode
+     * @param string $rightCode
+     * @param array<string,int> $priorityOrder
+     * @param string|null $preferredSourceCode
+     * @return int
+     */
+    private function compareOutstandingSources(
+        string $leftCode,
+        string $rightCode,
+        array $priorityOrder,
+        ?string $preferredSourceCode
+    ): int {
+        if ($preferredSourceCode !== null && $preferredSourceCode !== '') {
+            $leftPreferred = $leftCode === $preferredSourceCode ? 0 : 1;
+            $rightPreferred = $rightCode === $preferredSourceCode ? 0 : 1;
+            if ($leftPreferred !== $rightPreferred) {
+                return $leftPreferred <=> $rightPreferred;
+            }
+        }
+
+        $leftPriority = $priorityOrder[$leftCode] ?? PHP_INT_MAX;
+        $rightPriority = $priorityOrder[$rightCode] ?? PHP_INT_MAX;
+
+        return $leftPriority <=> $rightPriority ?: $leftCode <=> $rightCode;
     }
 
     /**
