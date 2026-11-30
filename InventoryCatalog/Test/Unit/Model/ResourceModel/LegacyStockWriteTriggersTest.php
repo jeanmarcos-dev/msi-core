@@ -91,10 +91,24 @@ class LegacyStockWriteTriggersTest extends TestCase
         $this->triggers->install();
 
         $sql = $this->queries[1];
-        self::assertStringContainsString('INSERT INTO `inventory_legacy_stock_write`', $sql);
+        self::assertStringContainsString('INSERT IGNORE INTO `inventory_legacy_stock_write`', $sql);
         self::assertStringContainsString("VALUES ('cataloginventory_stock_item', 'insert'", $sql);
-        self::assertStringContainsString('ON DUPLICATE KEY UPDATE write_count = write_count + 1', $sql);
+        self::assertStringNotContainsString('ON DUPLICATE KEY UPDATE', $sql);
         self::assertStringContainsString('NEW.product_id', $sql);
+    }
+
+    public function testHasAnyInstalledReturnsTrueWhenAtLeastOneTriggerExists(): void
+    {
+        $this->connection->method('fetchOne')->willReturnOnConsecutiveCalls('0', '1');
+
+        self::assertTrue($this->triggers->hasAnyInstalled());
+    }
+
+    public function testHasAnyInstalledReturnsFalseWhenNoTriggerExists(): void
+    {
+        $this->connection->method('fetchOne')->willReturn('0');
+
+        self::assertFalse($this->triggers->hasAnyInstalled());
     }
 
     public function testRemoveDropsEveryTrigger(): void
