@@ -159,6 +159,33 @@ class GetBundleMaxSellableTest extends TestCase
         $this->assertSame([1011], $result->getProductIds());
     }
 
+    public function testUnknownSelectionIdReturnsNullUncacheable(): void
+    {
+        $this->givenOptions([1 => true]);
+        $this->givenSelections([
+            ['id' => 11, 'option' => 1, 'sku' => 'A', 'qty' => 1.0, 'changeable' => true],
+        ]);
+        $this->getProductSalableQty->method('execute')->willReturn(10.0);
+
+        $result = $this->model->execute('BUNDLE-1', [11 => 1, 9999 => 1], self::STOCK_ID);
+        $this->assertNull($result->getMax());
+        $this->assertSame([], $result->getProductIds());
+        $this->assertFalse($result->isCacheable());
+    }
+
+    public function testLevelModeIgnoresArbitraryCustomerQtyToPreventOracle(): void
+    {
+        $this->givenOptions([1 => true]);
+        $this->givenSelections([
+            ['id' => 11, 'option' => 1, 'sku' => 'A', 'qty' => 1.0, 'changeable' => true],
+        ]);
+        $this->getProductSalableQty->method('execute')->willReturn(37.0);
+
+        $result = $this->model->execute('BUNDLE-1', [11 => 50], self::STOCK_ID, true);
+        $this->assertSame(37, $result->getMax());
+        $this->assertFalse($result->isCacheable());
+    }
+
     /**
      * @param array<int, bool> $requiredByOptionId
      * @return void

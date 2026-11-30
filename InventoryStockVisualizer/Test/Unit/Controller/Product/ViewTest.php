@@ -20,6 +20,7 @@ use Magento\InventoryStockVisualizer\Controller\FragmentResponder;
 use Magento\InventoryStockVisualizer\Controller\Product\View;
 use Magento\InventoryStockVisualizer\Model\Config;
 use Magento\InventoryStockVisualizer\Model\DisplayConfig;
+use Magento\InventoryStockVisualizer\Model\Product\IsStorefrontAccessible;
 use Magento\InventoryStockVisualizer\Model\ResolveDisplayConfig;
 use Magento\InventoryStockVisualizer\Model\StockViewSerializer;
 use Magento\PageCache\Model\Config as PageCacheConfig;
@@ -96,6 +97,11 @@ class ViewTest extends TestCase
     private $data;
 
     /**
+     * @var IsStorefrontAccessible|MockObject
+     */
+    private $isStorefrontAccessible;
+
+    /**
      * @var View
      */
     private $controller;
@@ -115,6 +121,8 @@ class ViewTest extends TestCase
         $this->resolveDisplayConfig = $this->createMock(ResolveDisplayConfig::class);
         $this->scopeConfig = $this->createMock(ScopeConfigInterface::class);
         $this->getSkusByProductIds = $this->createMock(GetSkusByProductIdsInterface::class);
+        $this->isStorefrontAccessible = $this->createMock(IsStorefrontAccessible::class);
+        $this->isStorefrontAccessible->method('execute')->willReturn(true);
 
         $this->result = $this->createMock(Json::class);
         $this->result->method('setHeader')->willReturnCallback(
@@ -152,7 +160,8 @@ class ViewTest extends TestCase
             $this->getStockView,
             $this->serializer,
             $this->getStockId,
-            $responder
+            $responder,
+            $this->isStorefrontAccessible
         );
     }
 
@@ -197,8 +206,10 @@ class ViewTest extends TestCase
      */
     public function testQuantityModeEmitsCacheableTaggedPayload(): void
     {
-        $this->request->method('getParam')->willReturn(self::SKU);
+        $params = ['sku' => self::SKU, '_cv' => 'abc123def456'];
+        $this->request->method('getParam')->willReturnCallback(fn (string $key) => $params[$key] ?? null);
         $this->config->method('isEnabled')->willReturn(true);
+        $this->config->method('getVersion')->willReturn('abc123def456');
         $this->config->method('getTtl')->willReturn(0);
         $this->scopeConfig->method('getValue')->willReturn('120');
         $this->resolveDisplayConfig->method('forSku')->willReturn($this->displayConfig(Config::DISPLAY_TYPE_QUANTITY));
@@ -216,6 +227,64 @@ class ViewTest extends TestCase
         );
         $this->assertStringContainsString('public', $this->headers['Cache-Control']);
         $this->assertStringContainsString('max-age=120', $this->headers['Cache-Control']);
+    }
+
+    public function testInvalidConfigVersionReturnsUncacheable(): void
+    {
+        $params = ['sku' => self::SKU, '_cv' => 'arbitrary_flood_token'];
+        $this->request->method('getParam')->willReturnCallback(fn (string $key) => $params[$key] ?? null);
+        $this->config->method('isEnabled')->willReturn(true);
+        $this->config->method('getVersion')->willReturn('abc123def456');
+        $this->getStockId->method('execute')->willReturn(self::STOCK_ID);
+        $this->getStockView->method('execute')->willReturn($this->createMock(StockViewInterface::class));
+        $this->serializer->method('serialize')->willReturn(['qty' => 15.0]);
+        $this->getProductIdsBySkus->method('execute')->willReturn([self::SKU => self::PRODUCT_ID]);
+
+        $this->controller->execute();
+
+        $this->assertStringContainsString('no-store', $this->headers['Cache-Control']);
+        $this->assertArrayNotHasKey('X-Magento-Tags', $this->headers);
+    }
+
+    public function testInaccessibleProductReturnsUncacheableNull(): void
+    {
+        $guard = $this->createMock(IsStorefrontAccessible::class);
+        $guard->method('execute')->with(self::SKU, true)->willReturn(false);
+
+        $jsonFactory = $this->createMock(JsonFactory::class);
+        $jsonFactory->method('create')->willReturn($this->result);
+        $pageCacheConfig = $this->createStub(PageCacheConfig::class);
+        $pageCacheConfig->method('isEnabled')->willReturn(true);
+
+        $responder = new FragmentResponder(
+            $jsonFactory,
+            $this->scopeConfig,
+            $this->config,
+            $this->getProductIdsBySkus,
+            $this->getSkusByProductIds,
+            $pageCacheConfig
+        );
+
+        $controller = new View(
+            $this->request,
+            $this->config,
+            $this->getStockView,
+            $this->serializer,
+            $this->getStockId,
+            $responder,
+            $guard
+        );
+
+        $params = ['sku' => self::SKU, '_cv' => 'abc123def456'];
+        $this->request->method('getParam')->willReturnCallback(fn (string $key) => $params[$key] ?? null);
+        $this->config->method('isEnabled')->willReturn(true);
+        $this->getStockView->expects($this->never())->method('execute');
+
+        $controller->execute();
+
+        $this->assertSame(['data' => null], $this->data);
+        $this->assertStringContainsString('no-store', $this->headers['Cache-Control']);
+        $this->assertArrayNotHasKey('X-Magento-Tags', $this->headers);
     }
 
     /**
