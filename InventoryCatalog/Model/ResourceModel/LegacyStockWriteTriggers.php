@@ -51,11 +51,9 @@ class LegacyStockWriteTriggers
                 $connection->query(
                     sprintf(
                         'CREATE TRIGGER %s AFTER %s ON %s FOR EACH ROW '
-                        . 'INSERT INTO %s (table_name, operation, write_count, sample_product_id, '
+                        . 'INSERT IGNORE INTO %s (table_name, operation, write_count, sample_product_id, '
                         . 'first_detected_at, last_detected_at) '
-                        . 'VALUES (%s, %s, 1, NEW.product_id, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP) '
-                        . 'ON DUPLICATE KEY UPDATE write_count = write_count + 1, '
-                        . 'sample_product_id = NEW.product_id, last_detected_at = CURRENT_TIMESTAMP',
+                        . 'VALUES (%s, %s, 1, NEW.product_id, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)',
                         $connection->quoteIdentifier($this->triggerName($realTable, $operation)),
                         strtoupper($operation),
                         $connection->quoteIdentifier($realTable),
@@ -109,6 +107,32 @@ class LegacyStockWriteTriggers
         }
 
         return true;
+    }
+
+    /**
+     * Whether at least one detection trigger is currently present.
+     *
+     * @return bool
+     */
+    public function hasAnyInstalled(): bool
+    {
+        $connection = $this->resourceConnection->getConnection();
+
+        foreach (self::WATCHED_TABLES as $watchedTable) {
+            $realTable = $this->resourceConnection->getTableName($watchedTable);
+            foreach (self::OPERATIONS as $operation) {
+                $found = $connection->fetchOne(
+                    'SELECT COUNT(*) FROM information_schema.triggers '
+                    . 'WHERE trigger_schema = DATABASE() AND trigger_name = ?',
+                    [$this->triggerName($realTable, $operation)]
+                );
+                if ((int)$found > 0) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**

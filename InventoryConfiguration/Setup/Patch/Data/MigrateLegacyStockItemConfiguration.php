@@ -18,6 +18,8 @@ use Magento\InventoryConfiguration\Model\ResourceModel\StockItemConfiguration;
  */
 class MigrateLegacyStockItemConfiguration implements DataPatchInterface
 {
+    private const BATCH_SIZE = 5000;
+
     /**
      * @var ModuleDataSetupInterface
      */
@@ -46,30 +48,58 @@ class MigrateLegacyStockItemConfiguration implements DataPatchInterface
     public function apply()
     {
         $connection = $this->moduleDataSetup->getConnection();
+        $legacyTable = $this->moduleDataSetup->getTable('cataloginventory_stock_item');
+        $productTable = $this->moduleDataSetup->getTable('catalog_product_entity');
+        $targetTable = $this->moduleDataSetup->getTable(StockItemConfiguration::TABLE_NAME);
+        $defaultStockId = $this->defaultStockProvider->getId();
 
         $columns = ['product.sku'];
         foreach (StockItemConfiguration::FIELDS as $field) {
             $columns[] = 'legacy.' . $field;
         }
+        $targetColumns = array_merge([StockItemConfiguration::SKU], StockItemConfiguration::FIELDS);
 
-        $select = $connection->select()
-            ->from(['legacy' => $this->moduleDataSetup->getTable('cataloginventory_stock_item')], $columns)
-            ->join(
-                ['product' => $this->moduleDataSetup->getTable('catalog_product_entity')],
-                'product.entity_id = legacy.product_id',
-                []
-            )
-            ->where('legacy.stock_id = ?', $this->defaultStockProvider->getId())
-            ->where('legacy.website_id = ?', 0);
+        $lastItemId = 0;
+        while (true) {
+            $batchIdsSelect = $connection->select()
+                ->from(['legacy' => $legacyTable], ['item_id'])
+                ->where('legacy.stock_id = ?', $defaultStockId)
+                ->where('legacy.website_id = ?', 0)
+                ->where('legacy.item_id > ?', $lastItemId)
+                ->order('legacy.item_id ASC')
+                ->limit(self::BATCH_SIZE);
+            $itemIds = $connection->fetchCol($batchIdsSelect);
+            if ($itemIds === []) {
+                break;
+            }
 
-        $connection->query(
-            $connection->insertFromSelect(
-                $select,
-                $this->moduleDataSetup->getTable(StockItemConfiguration::TABLE_NAME),
-                array_merge([StockItemConfiguration::SKU], StockItemConfiguration::FIELDS),
-                AdapterInterface::INSERT_ON_DUPLICATE
-            )
-        );
+            $minItemId = (int)$itemIds[0];
+            $maxItemId = (int)end($itemIds);
+            $lastItemId = $maxItemId;
+
+            $select = $connection->select()
+                ->from(['legacy' => $legacyTable], $columns)
+                ->join(
+                    ['product' => $productTable],
+                    'product.entity_id = legacy.product_id',
+                    []
+                )
+                ->where('legacy.stock_id = ?', $defaultStockId)
+                ->where('legacy.website_id = ?', 0)
+                ->where('legacy.item_id >= ?', $minItemId)
+                ->where('legacy.item_id <= ?', $maxItemId)
+                ->where('product.sku IS NOT NULL')
+                ->where('product.sku != ?', '');
+
+            $connection->query(
+                $connection->insertFromSelect(
+                    $select,
+                    $targetTable,
+                    $targetColumns,
+                    AdapterInterface::INSERT_ON_DUPLICATE
+                )
+            );
+        }
 
         return $this;
     }
