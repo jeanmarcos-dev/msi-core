@@ -12,6 +12,7 @@ use Magento\Inventory\Model\ResourceModel\SourceItem;
 use Magento\InventoryApi\Api\Data\SourceItemInterface;
 use Magento\InventoryCatalogApi\Model\GetProductTypesBySkusInterface;
 use Magento\InventoryConfigurationApi\Model\IsSourceItemManagementAllowedForProductTypeInterface;
+use Throwable;
 
 /**
  * Implementation of bulk source assignment
@@ -176,17 +177,23 @@ class BulkInventoryTransfer
         $processedSkus = [];
 
         $connection->beginTransaction();
-        foreach ($types as $sku => $type) {
-            if ($this->isSourceItemManagementAllowedForProductType->execute($type)) {
-                $this->transferInventory((string)$sku, $originSource, $destinationSource);
-                $processedSkus[] = $sku;
+        try {
+            foreach ($types as $sku => $type) {
+                if ($this->isSourceItemManagementAllowedForProductType->execute($type)) {
+                    $skuString = (string)$sku;
+                    $this->transferInventory($skuString, $originSource, $destinationSource);
+                    $processedSkus[] = $skuString;
+                }
             }
-        }
 
-        if (!empty($processedSkus)) {
-            $this->clearSource($processedSkus, $originSource, $unassignFromOrigin);
-        }
+            if (!empty($processedSkus)) {
+                $this->clearSource($processedSkus, $originSource, $unassignFromOrigin);
+            }
 
-        $connection->commit();
+            $connection->commit();
+        } catch (Throwable $exception) {
+            $connection->rollBack();
+            throw $exception;
+        }
     }
 }

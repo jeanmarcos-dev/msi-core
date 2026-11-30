@@ -45,5 +45,9 @@
             <column name="reference_type"/>
             <column name="reference_id"/>
         </index>
+        <index referenceId="INVENTORY_SOURCE_ITEM_ADJUSTMENT_SKU_ADJUSTMENT_ID" indexType="btree">
+            <column name="sku"/>
+            <column name="adjustment_id"/>
+        </index>
     </table>
 </schema>
