@@ -19,6 +19,15 @@ setup() {
     [ "$output" = "1.1.3" ]
 }
 
+@test "resolves the previous release tag when HEAD itself is tagged" {
+    git -C "$REPO" tag 1.2.0
+
+    run sh "$SCRIPT" "$REPO"
+
+    [ "$status" -eq 0 ]
+    [ "$output" = "1.1.3" ]
+}
+
 @test "ignores tags that are not plain versions" {
     git -C "$REPO" tag v9-rc
 

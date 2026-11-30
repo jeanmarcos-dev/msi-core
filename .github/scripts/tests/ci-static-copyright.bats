@@ -237,11 +237,27 @@ check() {
     [ "$status" -eq 0 ]
 }
 
-@test "does not check types the static tests of this workflow do not cover" {
+@test "checks PHP, PHTML and JS files inside modules" {
     commit_base
     printf '<?php\n' > InventoryApi/Foo.php
+    printf '<div></div>\n' > InventoryApi/view/adminhtml/web/css/a.phtml
+    printf 'console.log(1);\n' > InventoryApi/view/adminhtml/web/css/a.js
+    printf '%s\n' InventoryApi/Foo.php InventoryApi/view/adminhtml/web/css/a.phtml InventoryApi/view/adminhtml/web/css/a.js > "$CHANGED"
+    cp "$CHANGED" "$ADDED"
+
+    check
+
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"Foo.php"* ]]
+    [[ "$output" == *"a.phtml"* ]]
+    [[ "$output" == *"a.js"* ]]
+}
+
+@test "does not check non-source files like composer.json or README.md" {
+    commit_base
     printf '{}\n' > InventoryApi/composer.json
-    printf '%s\n' InventoryApi/Foo.php InventoryApi/composer.json > "$CHANGED"
+    printf '# Readme\n' > InventoryApi/README.md
+    printf '%s\n' InventoryApi/composer.json InventoryApi/README.md > "$CHANGED"
     cp "$CHANGED" "$ADDED"
 
     check
