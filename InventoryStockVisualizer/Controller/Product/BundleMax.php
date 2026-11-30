@@ -12,6 +12,7 @@ use Magento\Framework\App\RequestInterface;
 use Magento\Framework\Controller\Result\Json;
 use Magento\InventoryCatalog\Model\GetStockIdForCurrentWebsite;
 use Magento\InventoryStockVisualizer\Controller\FragmentResponder;
+use Magento\InventoryStockVisualizer\Model\Availability\BundleMaxResult;
 use Magento\InventoryStockVisualizer\Model\Availability\GetBundleMaxSellable;
 use Magento\InventoryStockVisualizer\Model\Config;
 use Magento\InventoryStockVisualizer\Model\DisplayConfig;
@@ -63,12 +64,7 @@ class BundleMax implements HttpGetActionInterface
         $sku = (string) $this->request->getParam('sku');
         $selections = $this->parseSelections($this->request->getParam('selections'));
 
-        if (!$this->config->isEnabled()
-            || $this->config->getBundleMode() !== Config::COMPOSITE_MODE_MAX
-            || $sku === ''
-            || $selections === null
-            || !$this->isStorefrontAccessible->execute($sku, false)
-        ) {
+        if (!$this->isRequestAllowed($sku, $selections)) {
             return $this->responder->uncacheable($result, null);
         }
 
@@ -85,23 +81,46 @@ class BundleMax implements HttpGetActionInterface
             return $this->responder->uncacheable($result, null);
         }
 
-        $max = $bundleMax->getMax();
-        $productIds = $bundleMax->getProductIds();
-        $payload = $this->payload($displayConfig, $max);
-
-        if ($max === null
-            || $productIds === []
-            || !$bundleMax->isCacheable()
-            || !$this->responder->hasValidConfigVersion($this->request)
-        ) {
+        $payload = $this->payload($displayConfig, $bundleMax->getMax());
+        if (!$this->isCacheableResponse($bundleMax)) {
             return $this->responder->uncacheable($result, $payload);
         }
 
         return $this->responder->cacheable(
             $result,
-            [...$this->responder->resolveProductIds([$sku]), ...$productIds],
+            [...$this->responder->resolveProductIds([$sku]), ...$bundleMax->getProductIds()],
             $payload
         );
+    }
+
+    /**
+     * Whether the endpoint is enabled for bundle max mode and the requested SKU/selections are valid.
+     *
+     * @param string $sku
+     * @param array|null $selections
+     * @return bool
+     */
+    private function isRequestAllowed(string $sku, ?array $selections): bool
+    {
+        return $this->config->isEnabled()
+            && $this->config->getBundleMode() === Config::COMPOSITE_MODE_MAX
+            && $sku !== ''
+            && $selections !== null
+            && $this->isStorefrontAccessible->execute($sku, false);
+    }
+
+    /**
+     * Whether the resolved bundle-max fragment may be stored in shared caches.
+     *
+     * @param BundleMaxResult $bundleMax
+     * @return bool
+     */
+    private function isCacheableResponse(BundleMaxResult $bundleMax): bool
+    {
+        return $bundleMax->getMax() !== null
+            && $bundleMax->getProductIds() !== []
+            && $bundleMax->isCacheable()
+            && $this->responder->hasValidConfigVersion($this->request);
     }
 
     /**
@@ -138,42 +157,77 @@ class BundleMax implements HttpGetActionInterface
      */
     private function parseSelections($raw): ?array
     {
-        if ($raw === null || $raw === '') {
-            return [];
-        }
-        if (is_string($raw)) {
-            $decoded = json_decode($raw, true);
-            if (json_last_error() !== JSON_ERROR_NONE || !is_array($decoded)) {
-                return null;
-            }
-            $raw = $decoded;
-        }
-        if (!is_array($raw)) {
+        $decoded = $this->decodeRawSelections($raw);
+        if ($decoded === null) {
             return null;
         }
 
         $validated = [];
-        foreach ($raw as $key => $value) {
-            if (is_int($key)) {
-                $selectionId = $key;
-            } elseif (is_string($key) && ctype_digit($key)) {
-                $selectionId = (int) $key;
-            } else {
-                return null;
-            }
-            if ($selectionId <= 0) {
-                return null;
-            }
-            if (!is_int($value) && !is_float($value) && !(is_string($value) && is_numeric($value))) {
-                return null;
-            }
-            $qty = (float) $value;
-            if (!is_finite($qty) || $qty <= 0.0 || $qty > self::MAX_SELECTION_QTY) {
+        foreach ($decoded as $key => $value) {
+            $selectionId = $this->parseSelectionId($key);
+            $qty = $this->parseSelectionQty($value);
+            if ($selectionId === null || $qty === null) {
                 return null;
             }
             $validated[$selectionId] = $qty;
         }
 
         return $validated;
+    }
+
+    /**
+     * Decode the raw selections parameter into an array, or null if invalid.
+     *
+     * @param mixed $raw
+     * @return array|null
+     */
+    private function decodeRawSelections($raw): ?array
+    {
+        if ($raw === null || $raw === '') {
+            return [];
+        }
+        if (is_string($raw)) {
+            $decoded = json_decode($raw, true);
+
+            return json_last_error() === JSON_ERROR_NONE && is_array($decoded) ? $decoded : null;
+        }
+
+        return is_array($raw) ? $raw : null;
+    }
+
+    /**
+     * Parse a positive integer selection id, or null if invalid.
+     *
+     * @param int|string $key
+     * @return int|null
+     */
+    private function parseSelectionId($key): ?int
+    {
+        if (is_int($key)) {
+            return $key > 0 ? $key : null;
+        }
+        if (is_string($key) && ctype_digit($key)) {
+            $selectionId = (int) $key;
+
+            return $selectionId > 0 ? $selectionId : null;
+        }
+
+        return null;
+    }
+
+    /**
+     * Parse a finite positive selection quantity within bounds, or null if invalid.
+     *
+     * @param mixed $value
+     * @return float|null
+     */
+    private function parseSelectionQty($value): ?float
+    {
+        if (!is_int($value) && !is_float($value) && !(is_string($value) && is_numeric($value))) {
+            return null;
+        }
+        $qty = (float) $value;
+
+        return is_finite($qty) && $qty > 0.0 && $qty <= self::MAX_SELECTION_QTY ? $qty : null;
     }
 }

@@ -109,21 +109,47 @@ class CronExpression extends Value
             return false;
         }
 
-        $stepParts = explode('/', $segment);
-        if (count($stepParts) > 2) {
+        $base = $this->stripStep($segment);
+        if ($base === null) {
             return false;
         }
-        if (count($stepParts) === 2) {
-            if (!ctype_digit($stepParts[1]) || (int)$stepParts[1] < 1) {
-                return false;
-            }
-        }
-
-        $base = $stepParts[0];
         if ($base === '*') {
             return true;
         }
 
+        return $this->isValidRange($base, $index, $min, $max);
+    }
+
+    /**
+     * Validate and remove an optional "/step" suffix from a cron segment, or return null if invalid.
+     *
+     * @param string $segment
+     * @return string|null
+     */
+    private function stripStep(string $segment): ?string
+    {
+        $stepParts = explode('/', $segment);
+        if (count($stepParts) === 1) {
+            return $stepParts[0];
+        }
+        if (count($stepParts) > 2 || !ctype_digit($stepParts[1]) || (int)$stepParts[1] < 1) {
+            return null;
+        }
+
+        return $stepParts[0];
+    }
+
+    /**
+     * Validate a single cron value or "start-end" range against allowed bounds.
+     *
+     * @param string $base
+     * @param int $index
+     * @param int $min
+     * @param int $max
+     * @return bool
+     */
+    private function isValidRange(string $base, int $index, int $min, int $max): bool
+    {
         $rangeParts = explode('-', $base);
         if (count($rangeParts) > 2) {
             return false;

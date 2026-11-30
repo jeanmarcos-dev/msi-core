@@ -14,16 +14,19 @@ In upstream MSI a reservation belongs to a stock. Two stocks that share a source
 physical quantity of that source and can both sell it. With source-level reservations, each sales
 reservation is split into one row per source, allocated across the enabled sources of the stock in
 priority order. Reservations then affect the salable quantity of **every** stock sharing the source,
-which closes the cross-stock oversell gap, and compensations (shipment, cancellation, credit memo)
-always land on the sources the demand was originally allocated to, whichever source ships.
+which closes the cross-stock oversell gap. Compensations (shipment, virtual invoice, cancellation,
+credit memo) release the deducted source first when it holds an outstanding balance for the order,
+then fall back to the remaining allocated sources in priority order.
 
 <SourceReservationsDiagram />
 
 ## Turning it on or off
 
 - Toggling the flag requires a full `bin/magento indexer:reindex inventory`.
-- Orders placed while the flag was off are compensated stock-scoped, exactly as before; mixed states
-  are safe.
+- Mixed states in either direction are safe: orders placed while the flag was off (`0 -> 1`) are
+  compensated stock-scoped, and compensations for open source-attributed orders placed before
+  turning the flag off (`1 -> 0`) continue to route through the source-aware placer so they settle
+  cleanly.
 - `inventory:reservation:create-compensations` still creates stock-scoped compensations. Per-source
   residues of such orders are kept, not deleted by the cleanup cron, and remain visible until
   compensated per source.
@@ -45,7 +48,8 @@ An order reserves each item at specific sources when it is placed, and shipping 
 - **A shipment created without a source** in a stock with several sources (REST `ShipOrder` without
   `extension_attributes.source_code`, or a programmatic shipment) resolves the source in this order:
   1. the only source of the stock;
-  2. the source the order reserved every item at;
+  2. the highest-priority enabled source that both holds the order's pending reservation for every item
+     and currently has sufficient in-stock physical quantity;
   3. the default source selection, when it ships everything from one source;
   4. the highest-priority source that holds every item on its own, counting the in-stock quantities
      of enabled sources as the source selection does.
@@ -91,21 +95,20 @@ cancelled or refunded, and the dropped quantity is logged as a warning
 
 The cap holds when several releases of one order run at once. Each order keeps a balance per stock,
 SKU and source in `inventory_reservation_order_balance`, written in the same transaction as its
-reservations. A release locks that row until its transaction ends, so a second release of the same
-order, SKU and source waits for the first to commit or roll back, and is capped against what the
-first wrote. The cap uses the less negative of the row and the reservations, so a truncated
-`inventory_reservation` grants nothing. Placements never wait for a release: a release only locks
-rows of its own order
+reservations. A release locks every group in its batch (including demand rows) until its transaction
+ends, so a second release of the same order, SKU and source waits for the first to commit or roll
+back, and is capped against what the first wrote. For `source_transfer` batches emitted by
+`MoveSourceReservations`, the paired destination placement is capped to the quantity actually released
+at the origin so concurrent shipments can never leave phantom destination demand. Placements never wait
+for a release: a release only locks rows of its own order
 ([`OrderBalanceGuard`](https://github.com/jeanmarcos-dev/msi-core/blob/main/InventorySales/Model/ResourceModel/SourceReservation/OrderBalanceGuard.php),
-[`testClampsToTheCommittedBalanceWhenItIsBelowTheLedger`](https://github.com/jeanmarcos-dev/msi-core/blob/main/InventorySales/Test/Unit/Plugin/InventoryReservationsApi/ClampCompensationReservationsPluginTest.php)).
+[`testClampsToTheCommittedBalanceWhenItIsBelowRequested`](https://github.com/jeanmarcos-dev/msi-core/blob/main/InventorySales/Test/Unit/Plugin/InventoryReservationsApi/ClampCompensationReservationsPluginTest.php)).
 
-When another operation on the same order holds the row beyond `innodb_lock_wait_timeout` (50 s by
-default), the release for that SKU and source is not written, the error *compensation not written,
-its order balance stayed locked* is logged with the order, SKU, source and time waited, and the
-cancel, credit memo or shipment completes. Once the order is final,
-`inventory:reservation:reconcile` or the sweep releases that balance. A source transfer that cannot
-lock one of its rows fails instead and rolls back whole, stock included, so it never moves an
-order's reservation halfway; run it again.
+When another operation on the same order holds any balance row beyond `innodb_lock_wait_timeout` (50 s
+by default), the batch fails closed: the error *compensation not written, its order balance stayed
+locked* is logged with the order, SKU, source and time waited, the transaction rolls back whole, and
+`CouldNotSaveException` is thrown so the caller can retry safely instead of silently dropping releases
+or moving a transfer halfway.
 
 The daily reservation cleanup deletes the rows that are back to zero. It groups them by the
 `object_id` or `object_increment_id` in their metadata, so a reservation written without either key
@@ -154,8 +157,13 @@ own. In practice:
 - Two manual runs a few seconds apart repair nothing new; the command says how many placements are
   too recent to repair yet.
 - `--dry-run` reports what would be repaired without writing and without moving the mark.
-- A mark above the newest reservation id, after `inventory_reservation` was truncated or rebuilt, is
-  discarded and recorded again.
+- When the number of eligible placements exceeds `--limit`, the sweep does not advance the mark so the
+  remaining backlog is drained on the next run instead of waiting another 15 minutes.
+- The mark is validated against the monotonic table high-water mark
+  (`max(MAX(reservation_id), AUTO_INCREMENT - 1)`), so `CleanupReservations` deleting settled tip rows
+  never invalidates it, while a table reset/truncate still discards and re-records it.
+- Positive `reconciliation` and `abandoned_placement` releases bypass `manage_stock = 0` checks so
+  residual reservations for products switched to unmanaged stock still settle to zero.
 
 A retry of the same cart reuses its increment id. If a placement died and the customer then placed
 the order, the dead attempt's reservation is added to the order's own until the order reaches a
@@ -169,7 +177,9 @@ exceptions and now also applies to PHP errors.
 ## Oversell detection
 
 Detection only: it never blocks a sale. Physical stock stays authoritative; an oversold position is
-logged and raised in the admin inbox for reconciliation.
+logged and raised in the admin inbox for reconciliation. During order fulfillment (shipments, virtual
+invoices, and refund deductions), oversell detection is deferred until after both the physical
+deduction and its compensating reservation complete so balanced deductions never trigger false alerts.
 
 | Setting | Default | Effect |
 |---|---|---|

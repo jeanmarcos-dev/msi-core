@@ -5,14 +5,18 @@ description: Triggers that count writes still made against the frozen cataloginv
 
 import LegacyWriteDiagram from '../../../components/diagrams/LegacyWriteDiagram.astro';
 
+Opt-in, off by default (since 1.3.0).
+
 After the upgrade, `cataloginventory_stock_item` and `cataloginventory_stock_status` are
 [frozen](/msi-core/start/upgrade/#the-legacy-tables-are-kept-empty-and-frozen): MSI neither reads nor
 writes them. A third-party extension that sets a quantity by writing them directly appears to succeed
 and changes nothing.
 
-Because that failure is silent, the upgrade installs four database triggers that count such writes
-into `inventory_legacy_stock_write`. An admin notification names the table and the number of ignored
-writes, and the same record is available from the console.
+Because that failure is silent, msi-core provides four opt-in database triggers that count such writes
+into `inventory_legacy_stock_write`. Enable them temporarily during a migration or audit with
+`bin/magento inventory:legacy-stock:writes --enable`, and disable them once third-party writers are
+migrated. An admin notification names the table and the number of ignored writes, and the same record
+is available from the console.
 
 <LegacyWriteDiagram />
 
@@ -43,8 +47,9 @@ database, and no trigger can see it.
 extension updating a product by id still hits a row and gets counted; on an empty table the same
 statement passes unnoticed.
 
-The triggers need the `TRIGGER` privilege. Without it, `setup:upgrade` logs a warning and continues,
-and detection stays off until the privilege is granted and `--enable` is run.
+The triggers need the `TRIGGER` privilege when enabled via `inventory:legacy-stock:writes --enable`.
+Upgrading to 1.3.0 drops any previously installed triggers automatically (`DropLegacyStockWriteTriggers`),
+so `setup:upgrade` does not require `TRIGGER` privileges.
 
 ## Magento itself no longer writes there
 
