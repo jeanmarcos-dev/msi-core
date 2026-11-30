@@ -10,6 +10,7 @@ namespace Magento\InventoryIndexer\Indexer\Stock;
 use Magento\Framework\App\ResourceConnection;
 use Magento\Framework\DB\Adapter\AdapterInterface;
 use Magento\Framework\DB\Ddl\Table;
+use Magento\Framework\DB\Select;
 
 class ReservationsIndexTable
 {
@@ -19,10 +20,18 @@ class ReservationsIndexTable
     private $resourceConnection;
 
     /**
-     * @param ResourceConnection $resourceConnection
+     * @var array<int, bool>
      */
-    public function __construct(ResourceConnection $resourceConnection)
-    {
+    private array $createdTables = [];
+
+    /**
+     * @param ResourceConnection $resourceConnection
+     * @param GetReservationsSelect $getReservationsSelect
+     */
+    public function __construct(
+        ResourceConnection $resourceConnection,
+        private readonly GetReservationsSelect $getReservationsSelect
+    ) {
         $this->resourceConnection = $resourceConnection;
     }
 
@@ -67,6 +76,7 @@ class ReservationsIndexTable
         );
         $connection->dropTemporaryTable($reservationsTableName);
         $connection->createTemporaryTable($table);
+        $this->createdTables[$stockId] = true;
     }
 
     /**
@@ -81,12 +91,36 @@ class ReservationsIndexTable
     }
 
     /**
+     * Tell whether a temporary reservations table is currently active for the given stock.
+     *
+     * @param int $stockId
+     * @return bool
+     */
+    public function isTableCreated(int $stockId): bool
+    {
+        return !empty($this->createdTables[$stockId]);
+    }
+
+    /**
+     * Build an inline reservations aggregation select for transaction-safe joins.
+     *
+     * @param int $stockId
+     * @param string[] $skuList
+     * @return Select
+     */
+    public function getInlineSelect(int $stockId, array $skuList = []): Select
+    {
+        return $this->getReservationsSelect->execute($stockId, $skuList);
+    }
+
+    /**
      * Drop temporary index table.
      *
      * @param int $stockId
      */
     public function dropTable(int $stockId): void
     {
+        unset($this->createdTables[$stockId]);
         $connection = $this->resourceConnection->getConnection();
         $connection->dropTemporaryTable($this->getTableName($stockId));
     }

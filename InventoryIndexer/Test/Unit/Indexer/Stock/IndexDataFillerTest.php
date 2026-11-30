@@ -452,6 +452,9 @@ class IndexDataFillerTest extends TestCase
     {
         $this->prepareSimpleAndGroupedReindex();
         $this->connectionMock->method('getTransactionLevel')->willReturn(1);
+        $this->reservationsIndexTableMock->expects(self::never())->method('createTable');
+        $this->prepareReservationsIndexDataMock->expects(self::never())->method('execute');
+        $this->reservationsIndexTableMock->expects(self::never())->method('dropTable');
         $this->connectionMock->expects(self::never())->method('beginTransaction');
         $this->connectionMock->expects(self::never())->method('commit');
         $this->connectionMock->expects(self::never())->method('rollBack');
@@ -459,6 +462,23 @@ class IndexDataFillerTest extends TestCase
         $this->indexDataFiller->fillIndex(
             $this->createIndexName(),
             $this->createSkuListInStock(2, ['simple-1', 'grouped-1']),
+            $this->connectionName
+        );
+    }
+
+    public function testFailedSaveDropsTemporaryTableInFinallyOutsideTransaction(): void
+    {
+        $failure = new \RuntimeException('deadlock');
+        $this->prepareSimpleReindexWithFailingSave($failure);
+        $this->connectionMock->method('getTransactionLevel')->willReturn(0);
+        $this->reservationsIndexTableMock->expects(self::once())->method('createTable')->with(2);
+        $this->reservationsIndexTableMock->expects(self::once())->method('dropTable')->with(2);
+
+        $this->expectExceptionObject($failure);
+
+        $this->indexDataFiller->fillIndex(
+            $this->createIndexName(),
+            $this->createSkuListInStock(2, ['simple-1']),
             $this->connectionName
         );
     }

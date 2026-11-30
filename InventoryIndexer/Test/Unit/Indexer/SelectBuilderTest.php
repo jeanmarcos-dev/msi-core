@@ -24,6 +24,11 @@ class SelectBuilderTest extends TestCase
     private $connection;
 
     /**
+     * @var ReservationsIndexTable|MockObject
+     */
+    private $reservationsIndexTable;
+
+    /**
      * @var SelectBuilder
      */
     private $selectBuilder;
@@ -41,14 +46,14 @@ class SelectBuilderTest extends TestCase
         $salableCondition = $this->createMock(GetIsStockItemSalableConditionInterface::class);
         $salableCondition->method('execute')->willReturn('is_salable_expression');
 
-        $reservationsIndexTable = $this->createMock(ReservationsIndexTable::class);
-        $reservationsIndexTable->method('getTableName')->willReturn('reservations_temp');
+        $this->reservationsIndexTable = $this->createMock(ReservationsIndexTable::class);
+        $this->reservationsIndexTable->method('getTableName')->willReturn('reservations_temp');
 
         $this->selectBuilder = new SelectBuilder(
             $resourceConnection,
             $salableCondition,
             'catalog_product_entity',
-            $reservationsIndexTable
+            $this->reservationsIndexTable
         );
     }
 
@@ -58,11 +63,28 @@ class SelectBuilderTest extends TestCase
         $indexSelect = $this->createSelfReturningSelect();
         $this->connection->method('select')
             ->willReturnOnConsecutiveCalls($sourceCodesSelect, $indexSelect);
+        $this->reservationsIndexTable->method('isTableCreated')->with(2)->willReturn(true);
 
         $indexSelect->expects(self::once())
             ->method('order')
             ->with('source_item.sku ASC')
             ->willReturnSelf();
+
+        $this->selectBuilder->getSelect(2, ['sku1', 'sku2']);
+    }
+
+    public function testUsesInlineReservationsSelectWhenTemporaryTableNotCreated(): void
+    {
+        $sourceCodesSelect = $this->createSelfReturningSelect();
+        $indexSelect = $this->createSelfReturningSelect();
+        $inlineSelect = $this->createSelfReturningSelect();
+        $this->connection->method('select')
+            ->willReturnOnConsecutiveCalls($sourceCodesSelect, $indexSelect);
+        $this->reservationsIndexTable->method('isTableCreated')->with(2)->willReturn(false);
+        $this->reservationsIndexTable->expects(self::once())
+            ->method('getInlineSelect')
+            ->with(2, ['sku1', 'sku2'])
+            ->willReturn($inlineSelect);
 
         $this->selectBuilder->getSelect(2, ['sku1', 'sku2']);
     }
