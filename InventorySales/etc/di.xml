@@ -43,6 +43,9 @@
     <type name="Magento\Inventory\Model\SourceItem\Command\DecrementSourceItemQty">
         <plugin name="detect_oversell_on_decrement_source_item_qty" type="Magento\InventorySales\Plugin\Inventory\DetectOversellOnDecrementSourceItemQtyPlugin"/>
     </type>
+    <type name="Magento\InventorySales\Model\ReturnProcessor\DeductSourceItemQuantityOnRefund">
+        <plugin name="defer_oversell_check_on_refund" type="Magento\InventorySales\Plugin\ReturnProcessor\DeferOversellCheckOnRefundPlugin"/>
+    </type>
     <type name="Magento\InventoryCatalog\Model\ResourceModel\BulkInventoryTransfer">
         <plugin name="detect_oversell_on_bulk_inventory_transfer" type="Magento\InventorySales\Plugin\InventoryCatalog\DetectOversellOnBulkInventoryTransferPlugin"/>
         <plugin name="move_reservations_on_bulk_inventory_transfer" type="Magento\InventorySales\Plugin\InventoryCatalog\MoveReservationsOnBulkInventoryTransferPlugin"/>
