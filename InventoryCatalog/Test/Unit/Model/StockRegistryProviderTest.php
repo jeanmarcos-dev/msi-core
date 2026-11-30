@@ -15,6 +15,7 @@ use Magento\CatalogInventory\Api\StockRepositoryInterface;
 use Magento\CatalogInventory\Model\Stock\Item;
 use Magento\CatalogInventory\Model\Stock\Status;
 use Magento\CatalogInventory\Model\StockRegistryStorage;
+use Magento\Framework\Exception\NoSuchEntityException;
 use Magento\InventoryApi\Api\Data\StockInterface;
 use Magento\InventoryCatalog\Model\ResourceModel\GetStockQuantityBySkuList;
 use Magento\InventoryCatalog\Model\StockRegistryProvider;
@@ -86,7 +87,13 @@ class StockRegistryProviderTest extends TestCase
 
         $getSkusByProductIds = $this->createMock(GetSkusByProductIdsInterface::class);
         $getSkusByProductIds->method('execute')->willReturnCallback(
-            fn (array $productIds) => array_fill_keys($productIds, self::SKU)
+            function (array $productIds): array {
+                if (in_array(999999, $productIds, true)) {
+                    throw new NoSuchEntityException(__('Missing product'));
+                }
+
+                return array_fill_keys($productIds, self::SKU);
+            }
         );
 
         $stockItemFactory = $this->createMock(StockItemInterfaceFactory::class);
@@ -225,5 +232,15 @@ class StockRegistryProviderTest extends TestCase
         $this->getStockQuantityBySkuList->expects(self::never())->method('execute');
 
         self::assertSame([], $this->provider->getStockItems([], self::SCOPE_ID));
+    }
+
+    public function testItSkipsOnlyMissingProductIdsInsteadOfDroppingWholeBatch(): void
+    {
+        $this->quantityBySku = [self::SKU => 4.0];
+
+        $stockItems = $this->provider->getStockItems([self::PRODUCT_ID, 999999, self::PRODUCT_ID + 1], self::SCOPE_ID);
+
+        self::assertSame([self::PRODUCT_ID, self::PRODUCT_ID + 1], array_keys($stockItems));
+        self::assertEquals(4.0, $stockItems[self::PRODUCT_ID]->getQty());
     }
 }
