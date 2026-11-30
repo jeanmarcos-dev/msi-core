@@ -14,7 +14,9 @@ use Magento\InventoryCatalog\Model\GetStockIdForCurrentWebsite;
 use Magento\InventoryStockVisualizer\Controller\FragmentResponder;
 use Magento\InventoryStockVisualizer\Model\Availability\GetBundleMaxSellable;
 use Magento\InventoryStockVisualizer\Model\Config;
+use Magento\InventoryStockVisualizer\Model\DisplayConfig;
 use Magento\InventoryStockVisualizer\Model\LevelResolver;
+use Magento\InventoryStockVisualizer\Model\Product\IsStorefrontAccessible;
 use Magento\InventoryStockVisualizer\Model\ResolveDisplayConfig;
 
 /**
@@ -26,6 +28,8 @@ use Magento\InventoryStockVisualizer\Model\ResolveDisplayConfig;
  */
 class BundleMax implements HttpGetActionInterface
 {
+    private const MAX_SELECTION_QTY = 10000.0;
+
     /**
      * @param RequestInterface $request
      * @param Config $config
@@ -34,6 +38,7 @@ class BundleMax implements HttpGetActionInterface
      * @param LevelResolver $levelResolver
      * @param ResolveDisplayConfig $resolveDisplayConfig
      * @param FragmentResponder $responder
+     * @param IsStorefrontAccessible $isStorefrontAccessible
      */
     public function __construct(
         private readonly RequestInterface $request,
@@ -42,7 +47,8 @@ class BundleMax implements HttpGetActionInterface
         private readonly GetBundleMaxSellable $getBundleMaxSellable,
         private readonly LevelResolver $levelResolver,
         private readonly ResolveDisplayConfig $resolveDisplayConfig,
-        private readonly FragmentResponder $responder
+        private readonly FragmentResponder $responder,
+        private readonly IsStorefrontAccessible $isStorefrontAccessible
     ) {
     }
 
@@ -57,22 +63,37 @@ class BundleMax implements HttpGetActionInterface
         $sku = (string) $this->request->getParam('sku');
         $selections = $this->parseSelections($this->request->getParam('selections'));
 
-        if (!$this->config->isEnabled() || $sku === '') {
+        if (!$this->config->isEnabled()
+            || $this->config->getBundleMode() !== Config::COMPOSITE_MODE_MAX
+            || $sku === ''
+            || $selections === null
+            || !$this->isStorefrontAccessible->execute($sku, false)
+        ) {
             return $this->responder->uncacheable($result, null);
         }
 
         try {
             $stockId = $this->getStockIdForCurrentWebsite->execute();
-            $bundleMax = $this->getBundleMaxSellable->execute($sku, $selections, $stockId);
+            $displayConfig = $this->resolveDisplayConfig->forSku($sku);
+            $bundleMax = $this->getBundleMaxSellable->execute(
+                $sku,
+                $selections,
+                $stockId,
+                $displayConfig->isLevel()
+            );
         } catch (\Throwable $e) {
             return $this->responder->uncacheable($result, null);
         }
 
         $max = $bundleMax->getMax();
         $productIds = $bundleMax->getProductIds();
-        $payload = $this->payload($sku, $max);
+        $payload = $this->payload($displayConfig, $max);
 
-        if ($max === null || $productIds === []) {
+        if ($max === null
+            || $productIds === []
+            || !$bundleMax->isCacheable()
+            || !$this->responder->hasValidConfigVersion($this->request)
+        ) {
             return $this->responder->uncacheable($result, $payload);
         }
 
@@ -88,16 +109,15 @@ class BundleMax implements HttpGetActionInterface
      *
      * The exact count in quantity display, or a coarse level (never the number) in level display.
      *
-     * @param string $sku
+     * @param DisplayConfig $displayConfig
      * @param int|null $max
      * @return array<string, mixed>|null
      */
-    private function payload(string $sku, ?int $max): ?array
+    private function payload(DisplayConfig $displayConfig, ?int $max): ?array
     {
         if ($max === null) {
             return null;
         }
-        $displayConfig = $this->resolveDisplayConfig->forSku($sku);
         if ($displayConfig->isLevel()) {
             return [
                 'level' => $this->levelResolver->resolve((float) $max, $displayConfig),
@@ -109,18 +129,51 @@ class BundleMax implements HttpGetActionInterface
     }
 
     /**
-     * Parse the chosen selections (selection id => customer qty) from the request.
+     * Parse and validate the chosen selections (selection id => customer qty) from the request.
+     *
+     * Returns null when the parameter is malformed or carries invalid keys or quantities.
      *
      * @param mixed $raw
-     * @return array<int|string, float|int|string>
+     * @return array<int, float>|null
      */
-    private function parseSelections($raw): array
+    private function parseSelections($raw): ?array
     {
+        if ($raw === null || $raw === '') {
+            return [];
+        }
         if (is_string($raw)) {
             $decoded = json_decode($raw, true);
-            $raw = is_array($decoded) ? $decoded : [];
+            if (json_last_error() !== JSON_ERROR_NONE || !is_array($decoded)) {
+                return null;
+            }
+            $raw = $decoded;
+        }
+        if (!is_array($raw)) {
+            return null;
         }
 
-        return is_array($raw) ? $raw : [];
+        $validated = [];
+        foreach ($raw as $key => $value) {
+            if (is_int($key)) {
+                $selectionId = $key;
+            } elseif (is_string($key) && ctype_digit($key)) {
+                $selectionId = (int) $key;
+            } else {
+                return null;
+            }
+            if ($selectionId <= 0) {
+                return null;
+            }
+            if (!is_int($value) && !is_float($value) && !(is_string($value) && is_numeric($value))) {
+                return null;
+            }
+            $qty = (float) $value;
+            if (!is_finite($qty) || $qty <= 0.0 || $qty > self::MAX_SELECTION_QTY) {
+                return null;
+            }
+            $validated[$selectionId] = $qty;
+        }
+
+        return $validated;
     }
 }

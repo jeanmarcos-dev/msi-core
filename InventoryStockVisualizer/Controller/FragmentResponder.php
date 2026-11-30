@@ -9,6 +9,7 @@ namespace Magento\InventoryStockVisualizer\Controller;
 
 use Magento\Catalog\Model\Product;
 use Magento\Framework\App\Config\ScopeConfigInterface;
+use Magento\Framework\App\RequestInterface;
 use Magento\Framework\Controller\Result\Json;
 use Magento\Framework\Controller\Result\JsonFactory;
 use Magento\InventoryCatalogApi\Model\GetProductIdsBySkusInterface;
@@ -102,6 +103,23 @@ class FragmentResponder
         $result->setHeader('Pragma', 'cache', true);
 
         return $result->setData(['data' => $data]);
+    }
+
+    /**
+     * Check whether the request carries the current store configuration version token.
+     *
+     * @param RequestInterface $request
+     * @return bool
+     */
+    public function hasValidConfigVersion(RequestInterface $request): bool
+    {
+        $expected = $this->config->getVersion();
+        $provided = (string) $request->getParam('_cv');
+        if ($expected === '') {
+            return $provided === '';
+        }
+
+        return $provided !== '' && hash_equals($expected, $provided);
     }
 
     /**

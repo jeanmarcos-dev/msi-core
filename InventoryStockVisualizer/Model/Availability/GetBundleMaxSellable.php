@@ -41,27 +41,41 @@ class GetBundleMaxSellable
      * @param string $sku
      * @param array<int|string,float|int|string> $selectedQtyBySelectionId chosen selection id => customer qty
      * @param int $stockId
+     * @param bool $useDefaultSelectionQty
      * @return BundleMaxResult
      */
-    public function execute(string $sku, array $selectedQtyBySelectionId, int $stockId): BundleMaxResult
-    {
+    public function execute(
+        string $sku,
+        array $selectedQtyBySelectionId,
+        int $stockId,
+        bool $useDefaultSelectionQty = false
+    ): BundleMaxResult {
         $product = $this->loadBundleProduct($sku);
         if ($product === null) {
-            return new BundleMaxResult(null, []);
+            return new BundleMaxResult(null, [], false);
         }
 
         $type = $product->getTypeInstance();
         $optionIds = $type->getOptionsIds($product);
         if (!$optionIds) {
-            return new BundleMaxResult(null, []);
+            return new BundleMaxResult(null, [], false);
         }
 
-        $evaluation = $this->evaluateSelections($type, $product, $optionIds, $selectedQtyBySelectionId, $stockId);
-        if (!$this->hasAllRequiredOptions($type, $product, $evaluation['chosenOptionIds'])) {
-            return new BundleMaxResult(null, []);
+        $evaluation = $this->evaluateSelections(
+            $type,
+            $product,
+            $optionIds,
+            $selectedQtyBySelectionId,
+            $stockId,
+            $useDefaultSelectionQty
+        );
+        if (!$evaluation['allKnown']
+            || !$this->hasAllRequiredOptions($type, $product, $evaluation['chosenOptionIds'])
+        ) {
+            return new BundleMaxResult(null, [], false);
         }
 
-        return new BundleMaxResult($evaluation['max'], $evaluation['productIds']);
+        return new BundleMaxResult($evaluation['max'], $evaluation['productIds'], $evaluation['cacheable']);
     }
 
     /**
@@ -89,24 +103,43 @@ class GetBundleMaxSellable
      * @param int[] $optionIds
      * @param array<int|string,float|int|string> $selectedQtyBySelectionId
      * @param int $stockId
-     * @return array{max: int|null, chosenOptionIds: array<int,true>, productIds: int[]}
+     * @param bool $useDefaultSelectionQty
+     * @return array{
+     *     max: int|null,
+     *     chosenOptionIds: array<int,true>,
+     *     productIds: int[],
+     *     allKnown: bool,
+     *     cacheable: bool
+     * }
      */
     private function evaluateSelections(
         BundleType $type,
         ProductInterface $product,
         array $optionIds,
         array $selectedQtyBySelectionId,
-        int $stockId
+        int $stockId,
+        bool $useDefaultSelectionQty
     ): array {
         $chosenOptionIds = [];
+        $matchedSelectionIds = [];
         $productIds = [];
         $max = null;
+        $cacheable = true;
         foreach ($type->getSelectionsCollection($optionIds, $product) as $selection) {
-            $evaluated = $this->evaluateSelection($selection, $selectedQtyBySelectionId, $stockId);
+            $evaluated = $this->evaluateSelection(
+                $selection,
+                $selectedQtyBySelectionId,
+                $stockId,
+                $useDefaultSelectionQty
+            );
             if ($evaluated === null) {
                 continue;
             }
+            $matchedSelectionIds[(int) $selection->getSelectionId()] = true;
             $chosenOptionIds[$evaluated['optionId']] = true;
+            if (!$evaluated['cacheable']) {
+                $cacheable = false;
+            }
             if ($evaluated['cap'] === null) {
                 continue;
             }
@@ -116,7 +149,15 @@ class GetBundleMaxSellable
             $max = $max === null ? $evaluated['cap'] : min($max, $evaluated['cap']);
         }
 
-        return ['max' => $max, 'chosenOptionIds' => $chosenOptionIds, 'productIds' => array_keys($productIds)];
+        $allKnown = count($matchedSelectionIds) === count($selectedQtyBySelectionId);
+
+        return [
+            'max' => $max,
+            'chosenOptionIds' => $chosenOptionIds,
+            'productIds' => array_keys($productIds),
+            'allKnown' => $allKnown,
+            'cacheable' => $cacheable && $allKnown,
+        ];
     }
 
     /**
@@ -128,21 +169,37 @@ class GetBundleMaxSellable
      * @param \Magento\Bundle\Model\Selection $selection
      * @param array<int|string,float|int|string> $selectedQtyBySelectionId
      * @param int $stockId
-     * @return array{optionId: int, cap: int|null, productId: int}|null
+     * @param bool $useDefaultSelectionQty
+     * @return array{optionId: int, cap: int|null, productId: int, cacheable: bool}|null
      */
-    private function evaluateSelection($selection, array $selectedQtyBySelectionId, int $stockId): ?array
-    {
+    private function evaluateSelection(
+        $selection,
+        array $selectedQtyBySelectionId,
+        int $stockId,
+        bool $useDefaultSelectionQty
+    ): ?array {
         $selectionId = (int) $selection->getSelectionId();
         if (!array_key_exists($selectionId, $selectedQtyBySelectionId)) {
             return null;
         }
 
         $optionId = (int) $selection->getOptionId();
-        $perBundleQty = $selection->getSelectionCanChangeQty()
-            ? max(1.0, (float) $selectedQtyBySelectionId[$selectionId])
-            : (float) $selection->getSelectionQty();
+        $defaultQty = (float) $selection->getSelectionQty();
+        $requestedQty = (float) $selectedQtyBySelectionId[$selectionId];
+        $cacheable = true;
+        if ($useDefaultSelectionQty) {
+            $perBundleQty = $defaultQty;
+            $expectedQty = $defaultQty > 0.0 ? $defaultQty : 1.0;
+            if (abs($requestedQty - $expectedQty) > 0.000001) {
+                $cacheable = false;
+            }
+        } else {
+            $perBundleQty = $selection->getSelectionCanChangeQty()
+                ? max(1.0, $requestedQty)
+                : $defaultQty;
+        }
         if ($perBundleQty <= 0.0) {
-            return ['optionId' => $optionId, 'cap' => null, 'productId' => 0];
+            return ['optionId' => $optionId, 'cap' => null, 'productId' => 0, 'cacheable' => $cacheable];
         }
 
         try {
@@ -155,6 +212,7 @@ class GetBundleMaxSellable
             'optionId' => $optionId,
             'cap' => (int) floor($childSalable / $perBundleQty),
             'productId' => (int) $selection->getProductId(),
+            'cacheable' => $cacheable,
         ];
     }
 

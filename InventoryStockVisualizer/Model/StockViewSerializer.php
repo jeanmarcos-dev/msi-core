@@ -52,9 +52,13 @@ class StockViewSerializer
         $data = ['qty' => $view->getSalableQty()];
 
         if ($this->config->getScope() === Config::SCOPE_PER_SOURCE) {
+            $hideEmpty = $this->config->hideEmptySources();
             $sources = [];
             foreach ($view->getSources() as $source) {
-                $sources[$source->getSourceCode()] = $source->getQty();
+                if ($hideEmpty && $source->getQty() <= 0.0) {
+                    continue;
+                }
+                $sources[SourceKey::forCode($source->getSourceCode())] = $source->getQty();
             }
             $data['sources'] = $sources;
         }
@@ -111,9 +115,16 @@ class StockViewSerializer
         ];
 
         if ($this->config->getScope() === Config::SCOPE_PER_SOURCE) {
+            $hideEmpty = $this->config->hideEmptySources();
             $sources = [];
             foreach ($view->getSources() as $source) {
-                $sources[$source->getSourceCode()] = $this->levelResolver->resolve($source->getQty(), $displayConfig);
+                if ($hideEmpty && $source->getQty() <= 0.0) {
+                    continue;
+                }
+                $sources[SourceKey::forCode($source->getSourceCode())] = $this->levelResolver->resolve(
+                    $source->getQty(),
+                    $displayConfig
+                );
             }
             $data['sources'] = $sources;
         }
