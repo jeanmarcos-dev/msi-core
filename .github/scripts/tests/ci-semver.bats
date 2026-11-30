@@ -66,8 +66,16 @@ run_semver() {
     grep -qF 'Suggested version increase (based on PHP code analysis and files changed): MINOR' "$OUT/summary.md"
 }
 
-@test "succeeds whatever level it reports" {
+@test "fails when a MAJOR change is reported without a semver:major label" {
     FAKE_LOG='Suggested version increase (based on PHP code analysis and files changed): MAJOR' run_semver
+
+    [ "$status" -ne 0 ]
+    grep -qF 'Suggested level: **MAJOR**' "$OUT/summary.md"
+    grep -qF 'semver:major' "$OUT/summary.md"
+}
+
+@test "succeeds when a MAJOR change carries the semver:major label" {
+    SEMVER_LABELS='semver:major' FAKE_LOG='Suggested version increase (based on PHP code analysis and files changed): MAJOR' run_semver
 
     [ "$status" -eq 0 ]
     grep -qF 'Suggested level: **MAJOR**' "$OUT/summary.md"

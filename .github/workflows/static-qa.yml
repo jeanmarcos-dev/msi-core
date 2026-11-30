@@ -65,7 +65,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.cache/composer
-          key: dist-qa-tools-${{ hashFiles('.github/workflows/dist-qa.yml') }}
+          key: dist-qa-tools-${{ hashFiles('.github/workflows/static-qa.yml') }}
 
       - name: Install QA tools
         if: steps.changed.outputs.count != '0'

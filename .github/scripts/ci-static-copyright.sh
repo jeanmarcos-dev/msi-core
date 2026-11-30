@@ -21,7 +21,7 @@ has_own() {
 
 covered() {
     case "$1" in
-        *.xml|*.html|*.less|*.css|*.graphqls) [ -f "${1%%/*}/registration.php" ] ;;
+        *.php|*.phtml|*.js|*.xml|*.html|*.less|*.css|*.graphqls) [ -f "${1%%/*}/registration.php" ] ;;
         *) return 1 ;;
     esac
 }
