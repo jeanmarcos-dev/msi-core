@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Magento\InventoryBundleProductIndexer\Test\Unit\Model\ResourceModel\Indexer;
 
+use Magento\Bundle\Model\ResourceModel\Indexer\Price as BundlePriceIndexer;
 use Magento\Bundle\Model\ResourceModel\Indexer\SelectionPriceModifierInterface;
 use Magento\Catalog\Model\Indexer\Product\Price\TableMaintainer;
 use Magento\Catalog\Model\ResourceModel\Product\Indexer\Price\BasePriceModifier;
@@ -107,6 +108,11 @@ class PriceTest extends TestCase
 
         $price = $this->createPrice();
         (new \ReflectionMethod($price, 'calculateBundleOptionPrice'))->invoke($price, $priceTable, []);
+    }
+
+    public function testExtendsCoreBundlePriceIndexer(): void
+    {
+        self::assertTrue(is_subclass_of(Price::class, BundlePriceIndexer::class));
     }
 
     /**
