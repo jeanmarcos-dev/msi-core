@@ -27,9 +27,10 @@ class OrderBalanceGuard
      * Lock each group's balance row until the transaction ends and return its committed balance by group key.
      *
      * @param array $groups
+     * @param callable|null $resolveLedger
      * @return array
      */
-    public function lock(array $groups): array
+    public function lock(array $groups, ?callable $resolveLedger = null): array
     {
         $keys = [];
         foreach ($groups as $key => $group) {
@@ -43,25 +44,48 @@ class OrderBalanceGuard
         foreach (array_keys($keys) as $key) {
             $group = $groups[$key];
             try {
+                $existing = $this->lockExisting($connection, $table, $group);
+                if ($existing !== false) {
+                    $balances[$key] = (float)$existing;
+                    continue;
+                }
+
+                $ledger = array_key_exists('ledger', $group)
+                    ? (float)$group['ledger']
+                    : ($resolveLedger !== null ? (float)$resolveLedger($group) : 0.0);
                 $connection->insertOnDuplicate(
                     $table,
-                    [$this->row($group, (float)$group['ledger'])],
+                    [$this->row($group, $ledger)],
                     ['balance' => new \Zend_Db_Expr('balance')]
                 );
-                $select = $connection->select()
-                    ->from($table, ['balance'])
-                    ->where('object_increment_id = ?', $group['object_increment_id'])
-                    ->where('stock_id = ?', (int)$group['stock_id'])
-                    ->where('sku = ?', $group['sku'])
-                    ->where('source_code = ?', $group['source_code'])
-                    ->forUpdate(true);
-                $balances[$key] = (float)$connection->fetchOne($select);
+                $balances[$key] = (float)$this->lockExisting($connection, $table, $group);
             } catch (LockWaitException) {
                 $balances[$key] = null;
             }
         }
 
         return $balances;
+    }
+
+    /**
+     * Lock an existing balance row and return its raw balance, or false when no row exists.
+     *
+     * @param AdapterInterface $connection
+     * @param string $table
+     * @param array $group
+     * @return string|false
+     */
+    private function lockExisting(AdapterInterface $connection, string $table, array $group)
+    {
+        $select = $connection->select()
+            ->from($table, ['balance'])
+            ->where('object_increment_id = ?', $group['object_increment_id'])
+            ->where('stock_id = ?', (int)$group['stock_id'])
+            ->where('sku = ?', $group['sku'])
+            ->where('source_code = ?', $group['source_code'])
+            ->forUpdate(true);
+
+        return $connection->fetchOne($select);
     }
 
     /**

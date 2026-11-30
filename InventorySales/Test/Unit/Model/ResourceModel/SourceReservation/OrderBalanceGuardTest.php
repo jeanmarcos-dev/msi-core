@@ -61,9 +61,10 @@ class OrderBalanceGuardTest extends TestCase
         $this->guard = new OrderBalanceGuard($resource);
     }
 
-    public function testCreatesEachRowFromTheLedgerAndLocksItInKeyOrder(): void
+    public function testLocksExistingRowsInKeyOrderWithoutUpsert(): void
     {
         $this->connection->method('fetchOne')->willReturnOnConsecutiveCalls('-1.0000', '-3.0000');
+        $this->connection->expects(self::never())->method('insertOnDuplicate');
 
         $balances = $this->guard->lock([
             'later' => $this->group('000000002', 'SKU-1', 'slr_a', -3.0),
@@ -72,14 +73,39 @@ class OrderBalanceGuardTest extends TestCase
 
         self::assertSame(
             [
-                ['upsert', self::TABLE, [$this->row('000000001', 'SKU-1', 'slr_b', -1.0)], ['balance' => 'balance']],
                 ['lock', ['000000001', 5, 'SKU-1', 'slr_b']],
-                ['upsert', self::TABLE, [$this->row('000000002', 'SKU-1', 'slr_a', -3.0)], ['balance' => 'balance']],
                 ['lock', ['000000002', 5, 'SKU-1', 'slr_a']],
             ],
             $this->calls
         );
         self::assertSame(['earlier' => -1.0, 'later' => -3.0], $balances);
+    }
+
+    public function testSeedsMissingRowFromResolverAndLocksIt(): void
+    {
+        $this->connection->method('fetchOne')->willReturnOnConsecutiveCalls(false, '-4.0000');
+
+        $balances = $this->guard->lock(
+            [
+                'group' => [
+                    'object_increment_id' => '000000001',
+                    'stock_id' => 5,
+                    'sku' => 'SKU-1',
+                    'source_code' => 'slr_a',
+                ],
+            ],
+            static fn (array $group): float => -4.0
+        );
+
+            self::assertSame(
+                [
+                ['lock', ['000000001', 5, 'SKU-1', 'slr_a']],
+                ['upsert', self::TABLE, [$this->row('000000001', 'SKU-1', 'slr_a', -4.0)], ['balance' => 'balance']],
+                ['lock', ['000000001', 5, 'SKU-1', 'slr_a']],
+                ],
+                $this->calls
+            );
+        self::assertSame(['group' => -4.0], $balances);
     }
 
     public function testReturnsTheCommittedBalanceRatherThanTheLedger(): void
@@ -94,7 +120,7 @@ class OrderBalanceGuardTest extends TestCase
     public function testLeavesAGroupUnlockedWhenItsRowStaysLockedAndGoesOn(): void
     {
         $this->connection->method('fetchOne')->willReturnCallback(function () {
-            if (count($this->calls) === 2) {
+            if (count($this->calls) === 1) {
                 throw new LockWaitException('Lock wait timeout exceeded');
             }
             return '-2.0000';
@@ -110,9 +136,15 @@ class OrderBalanceGuardTest extends TestCase
 
     public function testLeavesAGroupUnlockedWhenCreatingItsRowTimesOut(): void
     {
+        $select = $this->createMock(Select::class);
+        $select->method('from')->willReturnSelf();
+        $select->method('where')->willReturnSelf();
+        $select->method('forUpdate')->willReturnSelf();
+
         $connection = $this->createMock(AdapterInterface::class);
+        $connection->method('select')->willReturn($select);
+        $connection->expects(self::once())->method('fetchOne')->willReturn(false);
         $connection->method('insertOnDuplicate')->willThrowException(new LockWaitException('Lock wait timeout'));
-        $connection->expects(self::never())->method('fetchOne');
         $resource = $this->createMock(ResourceConnection::class);
         $resource->method('getConnection')->willReturn($connection);
         $resource->method('getTableName')->willReturn(self::TABLE);
