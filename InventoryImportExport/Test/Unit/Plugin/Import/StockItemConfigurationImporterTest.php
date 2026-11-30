@@ -112,6 +112,50 @@ class StockItemConfigurationImporterTest extends TestCase
         );
     }
 
+    public function testItWritesConfigurationWhenRowCarriesManageStockOrSaleQtyColumns(): void
+    {
+        $resource = $this->createMock(StockItemConfigurationResource::class);
+        $resource->expects(self::once())
+            ->method('save')
+            ->with([
+                [
+                    'sku' => 'SKU-1',
+                    'use_config_manage_stock' => 0,
+                    'manage_stock' => 0,
+                    'use_config_min_sale_qty' => 0,
+                    'min_sale_qty' => 7,
+                    'use_config_max_sale_qty' => 0,
+                    'max_sale_qty' => 25,
+                ],
+                [
+                    'sku' => 'SKU-2',
+                    'notify_stock_qty' => 10,
+                ],
+            ]);
+
+        (new StockItemConfigurationImporter($resource))->afterProcess(
+            $this->createStub(StockItemProcessorInterface::class),
+            null,
+            [
+                'SKU-1' => [
+                    'use_config_manage_stock' => 0,
+                    'manage_stock' => 0,
+                    'use_config_min_sale_qty' => 0,
+                    'min_sale_qty' => 7,
+                    'use_config_max_sale_qty' => 0,
+                    'max_sale_qty' => 25,
+                ],
+                'SKU-2' => [
+                    'notify_stock_qty' => 10,
+                ],
+            ],
+            [
+                'SKU-1' => ['sku' => 'SKU-1', 'manage_stock' => '0', 'min_cart_qty' => '7', 'max_cart_qty' => '25'],
+                'SKU-2' => ['sku' => 'SKU-2', 'notify_on_stock_below' => '10'],
+            ]
+        );
+    }
+
     public function testItIsWiredToRunBeforeTheSourceItemImporterThatReindexes(): void
     {
         $sortOrders = $this->getPluginSortOrdersOfStockItemProcessor();
