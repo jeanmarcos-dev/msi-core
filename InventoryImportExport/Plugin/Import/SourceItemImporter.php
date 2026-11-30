@@ -248,14 +248,22 @@ class SourceItemImporter
         ?array $defaultSourceItem,
         array $importedRow
     ): int {
+        $hasStoredStatus = $defaultSourceItem !== null
+            && array_key_exists(SourceItemInterface::STATUS, $defaultSourceItem);
+
+        if (!array_key_exists('is_in_stock', $stockDatum) || $stockDatum['is_in_stock'] === null) {
+            return $hasStoredStatus ? (int) $defaultSourceItem[SourceItemInterface::STATUS] : 0;
+        }
+
         if (!$this->importCarriesStatus($importedRow)
-            && $defaultSourceItem !== null
-            && array_key_exists(SourceItemInterface::STATUS, $defaultSourceItem)
+            && empty($stockDatum['stock_status_changed_auto'])
+            && !array_intersect_key($importedRow, self::STOCK_CONFIGURATION_FIELDS)
+            && $hasStoredStatus
         ) {
             return (int) $defaultSourceItem[SourceItemInterface::STATUS];
         }
 
-        return (int) ($stockDatum['is_in_stock'] ?? 0);
+        return (int) $stockDatum['is_in_stock'];
     }
 
     /**
