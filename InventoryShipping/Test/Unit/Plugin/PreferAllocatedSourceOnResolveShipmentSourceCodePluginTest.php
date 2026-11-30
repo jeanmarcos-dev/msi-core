@@ -14,6 +14,7 @@ use Magento\InventoryConfigurationApi\Api\Data\StockItemConfigurationInterface;
 use Magento\InventoryConfigurationApi\Api\GetStockItemConfigurationInterface;
 use Magento\InventoryReservationsApi\Model\SourceReservationsConfig;
 use Magento\InventorySales\Model\ResourceModel\SourceReservation\GetPendingSourceReservations;
+use Magento\InventorySales\Model\ResourceModel\SourceReservation\GetSourceItemDataBySkusAndSources;
 use Magento\InventorySalesApi\Model\StockByWebsiteIdResolverInterface;
 use Magento\InventoryShipping\Model\GetItemsToDeductFromShipment;
 use Magento\InventoryShipping\Model\GetManagedItemsToDeductFromShipment;
@@ -44,6 +45,16 @@ class PreferAllocatedSourceOnResolveShipmentSourceCodePluginTest extends TestCas
     private $unmanagedSkus = [];
 
     /**
+     * @var array<string, bool>
+     */
+    private $sourceEnabled = ['slr_a' => true, 'slr_b' => true];
+
+    /**
+     * @var array|null
+     */
+    private $sourceItemData = null;
+
+    /**
      * @var GetPendingSourceReservations|MockObject
      */
     private $getPendingSourceReservations;
@@ -70,21 +81,38 @@ class PreferAllocatedSourceOnResolveShipmentSourceCodePluginTest extends TestCas
         $stockResolver = $this->createMock(StockByWebsiteIdResolverInterface::class);
         $stockResolver->method('execute')->with(1)->willReturn($stock);
         $this->getPendingSourceReservations = $this->createMock(GetPendingSourceReservations::class);
-        $sources = [];
-        foreach (['slr_a', 'slr_b'] as $sourceCode) {
-            $source = $this->createMock(SourceInterface::class);
-            $source->method('getSourceCode')->willReturn($sourceCode);
-            $sources[] = $source;
-        }
         $getSources = $this->createMock(GetSourcesAssignedToStockOrderedByPriorityInterface::class);
-        $getSources->method('execute')->with(5)->willReturn($sources);
+        $getSources->method('execute')->with(5)->willReturnCallback(function () {
+            $sources = [];
+            foreach ($this->sourceEnabled as $sourceCode => $enabled) {
+                $source = $this->createMock(SourceInterface::class);
+                $source->method('getSourceCode')->willReturn($sourceCode);
+                $source->method('isEnabled')->willReturn($enabled);
+                $sources[] = $source;
+            }
+            return $sources;
+        });
+        $getSourceItemData = $this->createMock(GetSourceItemDataBySkusAndSources::class);
+        $getSourceItemData->method('execute')->willReturnCallback(function (array $skus, array $sources) {
+            if ($this->sourceItemData !== null) {
+                return $this->sourceItemData;
+            }
+            $data = [];
+            foreach ($sources as $sourceCode) {
+                foreach ($skus as $sku) {
+                    $data[$sourceCode][$sku] = ['quantity' => 100.0, 'status' => 1];
+                }
+            }
+            return $data;
+        });
 
         $this->plugin = new PreferAllocatedSourceOnResolveShipmentSourceCodePlugin(
             $this->config,
             new GetManagedItemsToDeductFromShipment($this->getItemsToDeduct, $getStockItemConfiguration),
             $stockResolver,
             $this->getPendingSourceReservations,
-            $getSources
+            $getSources,
+            $getSourceItemData
         );
     }
 
@@ -109,6 +137,31 @@ class PreferAllocatedSourceOnResolveShipmentSourceCodePluginTest extends TestCas
             ->willReturn(['SKU-1' => ['slr_b' => -2.0, 'slr_a' => -2.0]]);
 
         self::assertSame('slr_a', $this->resolve(fn () => 'proceeded'));
+    }
+
+    public function testSkipsDisabledAllocatedSource(): void
+    {
+        $this->config->method('isEnabled')->willReturn(true);
+        $this->sourceEnabled = ['slr_a' => false, 'slr_b' => true];
+        $this->givenItemsToDeduct(['SKU-1' => 2.0]);
+        $this->getPendingSourceReservations->method('execute')
+            ->willReturn(['SKU-1' => ['slr_a' => -2.0]]);
+
+        self::assertSame('proceeded', $this->resolve(fn () => 'proceeded'));
+    }
+
+    public function testSkipsAllocatedSourceWithoutSufficientPhysicalStock(): void
+    {
+        $this->config->method('isEnabled')->willReturn(true);
+        $this->sourceItemData = [
+            'slr_a' => ['SKU-1' => ['quantity' => 1.0, 'status' => 1]],
+            'slr_b' => ['SKU-1' => ['quantity' => 5.0, 'status' => 1]],
+        ];
+        $this->givenItemsToDeduct(['SKU-1' => 2.0]);
+        $this->getPendingSourceReservations->method('execute')
+            ->willReturn(['SKU-1' => ['slr_a' => -2.0, 'slr_b' => -2.0]]);
+
+        self::assertSame('slr_b', $this->resolve(fn () => 'proceeded'));
     }
 
     public function testFallsBackWhenNoAllocatedSourceCoversTheShipment(): void

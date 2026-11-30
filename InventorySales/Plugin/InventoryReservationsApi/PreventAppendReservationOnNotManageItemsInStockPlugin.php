@@ -58,6 +58,10 @@ class PreventAppendReservationOnNotManageItemsInStockPlugin
 
         $reservationToAppend = [];
         foreach ($reservations as $reservation) {
+            if ($this->isReconciliationRelease($reservation)) {
+                $reservationToAppend[] = $reservation;
+                continue;
+            }
             $stockItemConfiguration = $this->getStockItemConfiguration->execute(
                 $reservation->getSku(),
                 $reservation->getStockId()
@@ -71,5 +75,26 @@ class PreventAppendReservationOnNotManageItemsInStockPlugin
         if (!empty($reservationToAppend)) {
             $proceed($reservationToAppend);
         }
+    }
+
+    /**
+     * Whether the reservation is a positive reconciliation or abandoned-placement release.
+     *
+     * @param ReservationInterface $reservation
+     * @return bool
+     */
+    private function isReconciliationRelease(ReservationInterface $reservation): bool
+    {
+        if ($reservation->getQuantity() <= 0) {
+            return false;
+        }
+        $metadata = $reservation->getMetadata();
+        if ($metadata === null || $metadata === '') {
+            return false;
+        }
+        $decoded = json_decode($metadata, true);
+
+        return is_array($decoded)
+            && in_array($decoded['event_type'] ?? null, ['reconciliation', 'abandoned_placement'], true);
     }
 }

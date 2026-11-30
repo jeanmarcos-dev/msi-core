@@ -245,6 +245,41 @@ class ClampCompensationReservationsPluginTest extends TestCase
         self::assertSame($reservations, $this->appended);
     }
 
+    public function testClampsPairedSourceTransferDemandToActuallyReleasedQuantity(): void
+    {
+        $this->givenCommitted('sku-1', 'source-a', -2.0);
+        $this->givenCommitted('sku-1', 'source-b', 0.0);
+        $setQuantities = [];
+        $this->reservationBuilder->method('setQuantity')->willReturnCallback(
+            function (float $qty) use (&$setQuantities) {
+                $setQuantities[] = $qty;
+                return $this->reservationBuilder;
+            }
+        );
+
+        $this->invokePlugin([
+            $this->transferReservation(5.0, 'sku-1', 'source-a'),
+            $this->transferReservation(-5.0, 'sku-1', 'source-b'),
+        ]);
+
+        self::assertCount(2, $this->appended);
+        self::assertSame([2.0, -2.0], $setQuantities);
+    }
+
+    public function testDropsPairedSourceTransferDemandWhenOriginHasNoBalance(): void
+    {
+        $this->givenCommitted('sku-1', 'source-a', 0.0);
+        $this->givenCommitted('sku-1', 'source-b', 0.0);
+        $this->reservationBuilder->expects(self::never())->method('build');
+
+        $this->invokePlugin([
+            $this->transferReservation(5.0, 'sku-1', 'source-a'),
+            $this->transferReservation(-5.0, 'sku-1', 'source-b'),
+        ]);
+
+        self::assertNull($this->appended);
+    }
+
     public function testFailsATransferWhenItsReleasedGroupStaysLocked(): void
     {
         $this->givenBalance(['sku-1' => ['source-a' => -3.0, 'source-b' => -2.0]]);
@@ -410,6 +445,26 @@ class ClampCompensationReservationsPluginTest extends TestCase
         $reservation->method('getObjectIncrementId')->willReturn(self::INCREMENT_ID);
         $reservation->method('getMetadata')->willReturn(
             json_encode(['object_type' => 'order', 'object_id' => '123', 'object_increment_id' => self::INCREMENT_ID])
+        );
+
+        return $reservation;
+    }
+
+    private function transferReservation(float $qty, string $sku, string $source): ReservationInterface
+    {
+        $reservation = $this->createMock(ReservationInterface::class);
+        $reservation->method('getQuantity')->willReturn($qty);
+        $reservation->method('getSku')->willReturn($sku);
+        $reservation->method('getStockId')->willReturn(self::STOCK_ID);
+        $reservation->method('getSourceCode')->willReturn($source);
+        $reservation->method('getObjectIncrementId')->willReturn(self::INCREMENT_ID);
+        $reservation->method('getMetadata')->willReturn(
+            json_encode([
+                'event_type' => 'source_transfer',
+                'object_type' => 'order',
+                'object_id' => '123',
+                'object_increment_id' => self::INCREMENT_ID,
+            ])
         );
 
         return $reservation;
