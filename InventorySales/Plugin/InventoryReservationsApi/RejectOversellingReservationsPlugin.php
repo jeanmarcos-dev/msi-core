@@ -9,6 +9,7 @@ namespace Magento\InventorySales\Plugin\InventoryReservationsApi;
 
 use Magento\Framework\Exception\CouldNotSaveException;
 use Magento\Framework\Serialize\SerializerInterface;
+use Magento\InventoryApi\Model\CacheInterface;
 use Magento\InventoryReservationsApi\Model\AppendReservationsInterface;
 use Magento\InventoryReservationsApi\Model\ReservationInterface;
 use Magento\InventorySalesApi\Api\AreProductsSalableForRequestedQtyInterface;
@@ -31,11 +32,13 @@ class RejectOversellingReservationsPlugin
      * @param AreProductsSalableForRequestedQtyInterface $areProductsSalableForRequestedQty
      * @param IsProductSalableForRequestedQtyRequestInterfaceFactory $requestFactory
      * @param SerializerInterface $serializer
+     * @param CacheInterface $cache
      */
     public function __construct(
         private readonly AreProductsSalableForRequestedQtyInterface $areProductsSalableForRequestedQty,
         private readonly IsProductSalableForRequestedQtyRequestInterfaceFactory $requestFactory,
-        private readonly SerializerInterface $serializer
+        private readonly SerializerInterface $serializer,
+        private readonly CacheInterface $cache
     ) {
     }
 
@@ -106,6 +109,9 @@ class RejectOversellingReservationsPlugin
      */
     private function assertSalable(int $stockId, array $demandBySku): void
     {
+        $skus = array_map('strval', array_keys($demandBySku));
+        $this->cache->clean($skus, $stockId);
+
         $requests = [];
         foreach ($demandBySku as $sku => $qty) {
             $requests[] = $this->requestFactory->create(['sku' => (string)$sku, 'qty' => $qty]);

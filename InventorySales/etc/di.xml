@@ -237,9 +237,14 @@
     <preference for="Magento\InventorySalesApi\Model\GetProductAvailableQtyInterface" type="Magento\InventorySales\Model\ResourceModel\GetProductAvailableQty"/>
     <type name="Magento\InventorySales\Model\AppendReservations">
         <arguments>
-            <argument name="cache" xsi:type="object">Magento\InventoryReservationsApi\Model\GetReservationsQuantityBySkuListCacheInterface</argument>
+            <argument name="cache" xsi:type="object">Magento\InventorySalesApi\Model\CachePool</argument>
         </arguments>
         <plugin name="lock_reserved_skus" type="Magento\InventorySales\Plugin\InventorySales\LockReservedSkusPlugin"/>
+    </type>
+    <type name="Magento\InventorySales\Plugin\InventoryReservationsApi\RejectOversellingReservationsPlugin">
+        <arguments>
+            <argument name="cache" xsi:type="object">Magento\InventorySalesApi\Model\CachePool</argument>
+        </arguments>
     </type>
     <type name="Magento\InventorySales\Observer\PreloadData">
         <arguments>
