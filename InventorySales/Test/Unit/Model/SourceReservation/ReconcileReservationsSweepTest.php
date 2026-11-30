@@ -208,6 +208,7 @@ class ReconcileReservationsSweepTest extends TestCase
             ['increment_id' => '000000008', 'last_id' => 200],
         ]);
         $this->engine->expects(self::once())->method('executeAbandoned')->with('000000007')->willReturn([]);
+        $this->mark->expects(self::never())->method('advance');
 
         $result = $this->sweep->execute(1);
 

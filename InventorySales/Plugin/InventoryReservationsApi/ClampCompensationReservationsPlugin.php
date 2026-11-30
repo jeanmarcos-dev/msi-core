@@ -77,9 +77,17 @@ class ClampCompensationReservationsPlugin
             $this->assertAllLocked($reservations, $groups, $committed, $waited);
 
             $consumed = [];
+            $transferReleased = [];
+            $hasTransferRelease = [];
             $result = [];
             foreach ($reservations as $reservation) {
-                $clamped = $this->clamp($reservation, $committed, $consumed);
+                $clamped = $this->clamp(
+                    $reservation,
+                    $committed,
+                    $consumed,
+                    $transferReleased,
+                    $hasTransferRelease
+                );
                 if ($clamped !== null) {
                     $result[] = $clamped;
                 }
@@ -172,20 +180,29 @@ class ClampCompensationReservationsPlugin
      * @param ReservationInterface $reservation
      * @param array $committed
      * @param array $consumed
+     * @param array $transferReleased
+     * @param array $hasTransferRelease
      * @return ReservationInterface|null
      */
     private function clamp(
         ReservationInterface $reservation,
         array $committed,
-        array &$consumed
+        array &$consumed,
+        array &$transferReleased,
+        array &$hasTransferRelease
     ): ?ReservationInterface {
         $requested = $reservation->getQuantity();
-        if ($requested <= 0) {
-            return $reservation;
-        }
         $incrementId = $this->reservationOrderIncrementId->execute($reservation);
         if ($incrementId === null) {
             return $reservation;
+        }
+        if ($requested <= 0) {
+            return $this->clampTransferPlacement(
+                $reservation,
+                $incrementId,
+                $transferReleased,
+                $hasTransferRelease
+            );
         }
 
         $key = $this->balanceKey($incrementId, $reservation);
@@ -198,23 +215,112 @@ class ClampCompensationReservationsPlugin
         if ($take + self::EPSILON < $requested) {
             $this->traceClamp($incrementId, $sku, $sourceKey, $requested, $take);
         }
+        if ($this->isSourceTransfer($reservation)) {
+            $transferKey = $this->transferKey($incrementId, $reservation);
+            $hasTransferRelease[$transferKey] = true;
+            $transferReleased[$transferKey] = ($transferReleased[$transferKey] ?? 0.0)
+                + ($take > self::EPSILON ? $take : 0.0);
+        }
         if ($take <= self::EPSILON) {
             return null;
         }
         $consumed[$key] = ($consumed[$key] ?? 0.0) + $take;
 
-        if (abs($take - $requested) <= self::EPSILON) {
+        return $this->rebuildOrKeep($reservation, $take, $requested);
+    }
+
+    /**
+     * Cap a paired source_transfer destination demand to the quantity actually released at the origin.
+     *
+     * @param ReservationInterface $reservation
+     * @param string $incrementId
+     * @param array $transferReleased
+     * @param array $hasTransferRelease
+     * @return ReservationInterface|null
+     */
+    private function clampTransferPlacement(
+        ReservationInterface $reservation,
+        string $incrementId,
+        array &$transferReleased,
+        array $hasTransferRelease
+    ): ?ReservationInterface {
+        $requested = $reservation->getQuantity();
+        if ($requested >= 0 || !$this->isSourceTransfer($reservation)) {
+            return $reservation;
+        }
+        $transferKey = $this->transferKey($incrementId, $reservation);
+        if (!isset($hasTransferRelease[$transferKey])) {
+            return $reservation;
+        }
+
+        $available = (float)($transferReleased[$transferKey] ?? 0.0);
+        $grant = min(-$requested, max(0.0, $available));
+        $transferReleased[$transferKey] = max(0.0, $available - $grant);
+        if ($grant <= self::EPSILON) {
+            return null;
+        }
+
+        return $this->rebuildOrKeep($reservation, -$grant, $requested);
+    }
+
+    /**
+     * Keep the original reservation when the clamped quantity matches, or build a resized copy.
+     *
+     * @param ReservationInterface $reservation
+     * @param float $quantity
+     * @param float $requested
+     * @return ReservationInterface
+     */
+    private function rebuildOrKeep(
+        ReservationInterface $reservation,
+        float $quantity,
+        float $requested
+    ): ReservationInterface {
+        if (abs($quantity - $requested) <= self::EPSILON) {
             return $reservation;
         }
 
         return $this->reservationBuilder
-            ->setSku($sku)
-            ->setQuantity($take)
+            ->setSku($reservation->getSku())
+            ->setQuantity($quantity)
             ->setStockId($reservation->getStockId())
             ->setMetadata($reservation->getMetadata())
             ->setSourceCode($reservation->getSourceCode())
             ->setObjectIncrementId($reservation->getObjectIncrementId())
             ->build();
+    }
+
+    /**
+     * Whether a reservation belongs to a MoveSourceReservations transfer batch.
+     *
+     * @param ReservationInterface $reservation
+     * @return bool
+     */
+    private function isSourceTransfer(ReservationInterface $reservation): bool
+    {
+        $metadata = $reservation->getMetadata();
+        if ($metadata === null || $metadata === '') {
+            return false;
+        }
+        $decoded = json_decode($metadata, true);
+
+        return is_array($decoded) && ($decoded['event_type'] ?? null) === 'source_transfer';
+    }
+
+    /**
+     * Pairing key linking a source_transfer release to its destination placement.
+     *
+     * @param string $incrementId
+     * @param ReservationInterface $reservation
+     * @return string
+     */
+    private function transferKey(string $incrementId, ReservationInterface $reservation): string
+    {
+        return json_encode([
+            $incrementId,
+            (int)$reservation->getStockId(),
+            mb_strtolower($reservation->getSku(), 'UTF-8'),
+        ]);
     }
 
     /**

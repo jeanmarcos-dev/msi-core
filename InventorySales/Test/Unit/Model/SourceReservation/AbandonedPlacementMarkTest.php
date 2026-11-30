@@ -98,11 +98,23 @@ class AbandonedPlacementMarkTest extends TestCase
         $this->assertSame(['reservation_id' => 0, 'recorded_at' => self::NOW], $this->flags[self::FLAG_CODE]);
     }
 
+    public function testCleanupLoweringMaxIdDoesNotInvalidateMark(): void
+    {
+        $this->flags[self::FLAG_CODE] = ['reservation_id' => 100, 'recorded_at' => self::NOW - 900];
+        $mark = $this->mark(95, 101);
+
+        $this->assertSame(100, $mark->current());
+        $mark->advance();
+
+        $this->assertSame(['reservation_id' => 100, 'recorded_at' => self::NOW], $this->flags[self::FLAG_CODE]);
+    }
+
     /**
      * @param int|null $newestReservationId
+     * @param int|null $autoIncrement
      * @return AbandonedPlacementMark
      */
-    private function mark(?int $newestReservationId): AbandonedPlacementMark
+    private function mark(?int $newestReservationId, ?int $autoIncrement = null): AbandonedPlacementMark
     {
         $flagManager = $this->createMock(FlagManager::class);
         $flagManager->method('getFlagData')->willReturnCallback(fn(string $code) => $this->flags[$code] ?? null);
@@ -121,6 +133,8 @@ class AbandonedPlacementMarkTest extends TestCase
             'newest' => $newestReservationId === null ? null : (string)$newestReservationId,
             'now' => (string)self::NOW,
         ]);
+        $effectiveAutoInc = $autoIncrement ?? ($newestReservationId === null ? 1 : $newestReservationId + 1);
+        $connection->method('fetchOne')->willReturn((string)$effectiveAutoInc);
         $resourceConnection = $this->createMock(ResourceConnection::class);
         $resourceConnection->method('getConnection')->willReturn($connection);
         $resourceConnection->method('getTableName')->willReturnArgument(0);
