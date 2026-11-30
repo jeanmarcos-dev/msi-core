@@ -141,7 +141,7 @@ class CleanupReservationsTest extends TestCase
         self::assertSame([10001], array_map('count', $this->deletedChunks));
     }
 
-    public function testGroupsByObjectTypeAndSourceCodeInASingleGroupClause(): void
+    public function testGroupsByObjectTypeStockSkuAndSourceCodeInASingleGroupClause(): void
     {
         $this->connection->method('fetchAll')->willReturn([]);
 
@@ -151,8 +151,10 @@ class CleanupReservationsTest extends TestCase
         foreach ($this->groupCalls as $arguments) {
             self::assertCount(1, $arguments, 'Select::group() only reads its first argument.');
             self::assertIsArray($arguments[0]);
-            self::assertCount(3, $arguments[0]);
+            self::assertCount(5, $arguments[0]);
             self::assertContains(self::OBJECT_TYPE_KEY, $arguments[0]);
+            self::assertContains('stock_id', $arguments[0]);
+            self::assertContains('sku', $arguments[0]);
             self::assertContains('source_code', $arguments[0]);
         }
     }
@@ -188,7 +190,7 @@ class CleanupReservationsTest extends TestCase
     public function testReadsTheWholeGroupWhenTheConcatenatedIdsWereTruncated(): void
     {
         $this->connection->method('fetchAll')->willReturnOnConsecutiveCalls(
-            [$this->group([1, 2], 5, '"7"', '"order"', 'slr_a')],
+            [$this->group([1, 2], 5, '"7"', '"order"', 'slr_a', 5, 'SKU-1', 5)],
             []
         );
         $this->connection->expects(self::once())->method('fetchCol')->willReturn(['1', '2', '3', '4', '5']);
@@ -198,13 +200,28 @@ class CleanupReservationsTest extends TestCase
         self::assertSame([[1, 2, 3, 4, 5]], $this->deletedChunks);
         self::assertContains(["CAST(JSON_EXTRACT(metadata, '$.object_id') AS CHAR) = ?", '"7"'], $this->whereCalls);
         self::assertContains([self::OBJECT_TYPE_KEY . ' = ?', '"order"'], $this->whereCalls);
+        self::assertContains(['stock_id = ?', 5], $this->whereCalls);
+        self::assertContains(['sku = ?', 'SKU-1'], $this->whereCalls);
+        self::assertContains(['reservation_id <= ?', 5], $this->whereCalls);
         self::assertContains(['source_code = ?', 'slr_a'], $this->whereCalls);
+    }
+
+    public function testSkipsTruncatedGroupWhenCountChangedBeforeRequery(): void
+    {
+        $this->connection->method('fetchAll')->willReturnOnConsecutiveCalls(
+            [$this->group([1, 2], 5, '"7"', '"order"', 'slr_a', 5, 'SKU-1', 5)],
+            []
+        );
+        $this->connection->expects(self::once())->method('fetchCol')->willReturn(['1', '2', '3', '4', '5', '6']);
+        $this->connection->expects(self::never())->method('delete');
+
+        $this->model->execute();
     }
 
     public function testReadsATruncatedGroupWithoutObjectTypeOrSource(): void
     {
         $this->connection->method('fetchAll')->willReturnOnConsecutiveCalls(
-            [$this->group([1], 3, '"7"', null, null)],
+            [$this->group([1], 3, '"7"', null, null, 1, 'SKU-2', 3)],
             []
         );
         $this->connection->method('fetchCol')->willReturn(['1', '2', '3']);
@@ -214,6 +231,7 @@ class CleanupReservationsTest extends TestCase
         self::assertSame([[1, 2, 3]], $this->deletedChunks);
         self::assertContains([self::OBJECT_TYPE_KEY . ' IS NULL', null], $this->whereCalls);
         self::assertContains(['source_code IS NULL', null], $this->whereCalls);
+        self::assertContains(['reservation_id <= ?', 3], $this->whereCalls);
     }
 
     private function group(
@@ -221,13 +239,19 @@ class CleanupReservationsTest extends TestCase
         ?int $reservationCount = null,
         string $objectKey = '"1"',
         ?string $objectType = '"order"',
-        ?string $sourceCode = null
+        ?string $sourceCode = null,
+        int $stockId = 1,
+        string $sku = 'SKU-1',
+        ?int $maxReservationId = null
     ): array {
         return [
             'reservation_ids' => implode(',', $reservationIds),
             'reservation_count' => (string)($reservationCount ?? count($reservationIds)),
+            'max_reservation_id' => (string)($maxReservationId ?? max($reservationIds)),
             'object_key' => $objectKey,
             'object_type' => $objectType,
+            'stock_id' => (string)$stockId,
+            'sku' => $sku,
             'source_code' => $sourceCode,
         ];
     }
