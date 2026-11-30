@@ -69,12 +69,19 @@ if { [ "$status" -ne 0 ] && [ "$exceeded" -eq 0 ]; } || [ ! -s "$out/svc.log" ];
 fi
 
 level=$(sed -n 's/^Suggested version increase.*: //p' "$out/svc.log" | head -n 1)
+if [ -z "$allowed" ] && [ "$level" = "MAJOR" ]; then
+    exceeded=1
+fi
 {
     printf '### Semantic version check\n\n'
     printf 'Suggested level: **%s**\n\n' "${level:-UNKNOWN}"
     printf 'Declared level: %s\n\n' "$declared_level"
     if [ "$exceeded" -eq 1 ]; then
-        printf 'The suggested level is above the declared level %s.\n\n' "$declared_level"
+        if [ -z "$allowed" ]; then
+            printf 'A MAJOR change requires the `semver:major` label.\n\n'
+        else
+            printf 'The suggested level is above the declared level %s.\n\n' "$declared_level"
+        fi
     fi
     printf '<details><summary>Full report</summary>\n\n```\n'
     cat "$out/svc.log"

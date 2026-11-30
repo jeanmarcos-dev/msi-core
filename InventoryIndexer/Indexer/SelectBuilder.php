@@ -87,6 +87,10 @@ class SelectBuilder implements SelectBuilderInterface
         );
         $sourceCodes = $this->getSourceCodes($stockId);
 
+        $reservationsSource = $this->reservationsIndexTable->isTableCreated($stockId)
+            ? $this->resourceConnection->getTableName($this->reservationsIndexTable->getTableName($stockId))
+            : $this->reservationsIndexTable->getInlineSelect($stockId, $skuList);
+
         $select = $connection->select();
         $select->joinLeft(
             ['product' => $this->resourceConnection->getTableName($this->productTableName)],
@@ -99,11 +103,7 @@ class SelectBuilder implements SelectBuilderInterface
             'product.sku = stock_item_configuration.sku',
             []
         )->joinLeft(
-            [
-                'reservations' => $this->resourceConnection->getTableName(
-                    $this->reservationsIndexTable->getTableName($stockId)
-                )
-            ],
+            ['reservations' => $reservationsSource],
             ' source_item.' . SourceItemInterface::SKU . ' = reservations.sku',
             []
         );

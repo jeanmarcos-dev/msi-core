@@ -15,6 +15,7 @@ use Magento\InventoryStockVisualizer\Api\GetStockViewInterface;
 use Magento\InventoryStockVisualizer\Controller\FragmentResponder;
 use Magento\InventoryStockVisualizer\Model\Availability\GetGroupedSetsMax;
 use Magento\InventoryStockVisualizer\Model\Config;
+use Magento\InventoryStockVisualizer\Model\Product\IsStorefrontAccessible;
 use Magento\InventoryStockVisualizer\Model\ResolveDisplayConfig;
 use Magento\InventoryStockVisualizer\Model\StockViewSerializer;
 
@@ -36,6 +37,7 @@ class Children implements HttpGetActionInterface
      * @param GetGroupedSetsMax $getGroupedSetsMax
      * @param FragmentResponder $responder
      * @param ResolveDisplayConfig $resolveDisplayConfig
+     * @param IsStorefrontAccessible $isStorefrontAccessible
      */
     public function __construct(
         private readonly RequestInterface $request,
@@ -45,7 +47,8 @@ class Children implements HttpGetActionInterface
         private readonly GetStockIdForCurrentWebsite $getStockIdForCurrentWebsite,
         private readonly GetGroupedSetsMax $getGroupedSetsMax,
         private readonly FragmentResponder $responder,
-        private readonly ResolveDisplayConfig $resolveDisplayConfig
+        private readonly ResolveDisplayConfig $resolveDisplayConfig,
+        private readonly IsStorefrontAccessible $isStorefrontAccessible
     ) {
     }
 
@@ -57,12 +60,9 @@ class Children implements HttpGetActionInterface
     public function execute(): Json
     {
         $result = $this->responder->create();
-        $sku = (string) $this->request->getParam('sku');
-        if ($sku === '') {
-            $sku = $this->responder->resolveSkuFromProductId((int) $this->request->getParam('product_id'));
-        }
+        $sku = $this->resolveSku();
 
-        if (!$this->config->isEnabled() || $sku === '') {
+        if (!$this->isAccessible($sku)) {
             return $this->responder->uncacheable($result, null);
         }
 
@@ -84,7 +84,7 @@ class Children implements HttpGetActionInterface
         }
 
         $productIds = $this->responder->resolveProductIds($this->childSkus($data['children']));
-        if ($productIds === []) {
+        if ($productIds === [] || !$this->responder->hasValidConfigVersion($this->request)) {
             return $this->responder->uncacheable($result, $data);
         }
 
@@ -93,6 +93,33 @@ class Children implements HttpGetActionInterface
             [...$this->responder->resolveProductIds([$sku]), ...$productIds],
             $data
         );
+    }
+
+    /**
+     * Resolve SKU from request parameters.
+     *
+     * @return string
+     */
+    private function resolveSku(): string
+    {
+        $sku = (string) $this->request->getParam('sku');
+
+        return $sku !== ''
+            ? $sku
+            : $this->responder->resolveSkuFromProductId((int) $this->request->getParam('product_id'));
+    }
+
+    /**
+     * Whether the feature is enabled and the SKU is accessible on the storefront.
+     *
+     * @param string $sku
+     * @return bool
+     */
+    private function isAccessible(string $sku): bool
+    {
+        return $this->config->isEnabled()
+            && $sku !== ''
+            && $this->isStorefrontAccessible->execute($sku, false);
     }
 
     /**

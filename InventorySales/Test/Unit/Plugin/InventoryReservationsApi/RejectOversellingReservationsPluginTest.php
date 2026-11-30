@@ -9,6 +9,7 @@ namespace Magento\InventorySales\Test\Unit\Plugin\InventoryReservationsApi;
 
 use Magento\Framework\Exception\CouldNotSaveException;
 use Magento\Framework\Serialize\Serializer\Json;
+use Magento\InventoryApi\Model\CacheInterface;
 use Magento\InventoryReservationsApi\Model\AppendReservationsInterface;
 use Magento\InventoryReservationsApi\Model\ReservationInterface;
 use Magento\InventorySalesApi\Api\AreProductsSalableForRequestedQtyInterface;
@@ -49,6 +50,11 @@ class RejectOversellingReservationsPluginTest extends TestCase
     private $proceedCalled;
 
     /**
+     * @var CacheInterface|MockObject
+     */
+    private $cache;
+
+    /**
      * @var array<int,float>
      */
     private $requestedQties;
@@ -61,6 +67,7 @@ class RejectOversellingReservationsPluginTest extends TestCase
         $this->requestFactory = $this->createMock(
             IsProductSalableForRequestedQtyRequestInterfaceFactory::class
         );
+        $this->cache = $this->createMock(CacheInterface::class);
         $this->requestedQties = [];
         $this->requestFactory->method('create')->willReturnCallback(
             function (array $data): IsProductSalableForRequestedQtyRequestInterface {
@@ -79,12 +86,14 @@ class RejectOversellingReservationsPluginTest extends TestCase
         $this->plugin = new RejectOversellingReservationsPlugin(
             $this->areProductsSalableForRequestedQty,
             $this->requestFactory,
-            new Json()
+            new Json(),
+            $this->cache
         );
     }
 
     public function testAllowsSalableDemand(): void
     {
+        $this->cache->expects(self::once())->method('clean')->with(['sku-1'], self::STOCK_ID);
         $this->givenSalability(['sku-1' => true]);
 
         $this->invokePlugin([$this->reservation(-5.0, 'sku-1')]);
@@ -119,6 +128,19 @@ class RejectOversellingReservationsPluginTest extends TestCase
 
         $this->invokePlugin([
             $this->reservation(-3.0, 'sku-1'),
+            $this->reservation(-2.0, 'sku-1'),
+        ]);
+
+        self::assertSame([5.0], $this->requestedQties);
+    }
+
+    public function testAggregatesDemandCaseInsensitivelyAcrossSkuVariants(): void
+    {
+        $this->cache->expects(self::once())->method('clean')->with(['SKU-1', 'sku-1'], self::STOCK_ID);
+        $this->givenSalability(['SKU-1' => true]);
+
+        $this->invokePlugin([
+            $this->reservation(-3.0, 'SKU-1'),
             $this->reservation(-2.0, 'sku-1'),
         ]);
 

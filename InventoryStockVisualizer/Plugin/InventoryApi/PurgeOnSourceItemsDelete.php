@@ -17,18 +17,9 @@ use Psr\Log\LoggerInterface;
 
 /**
  * Purge the visualizer fragment for every SKU whose source assignment was removed.
- *
- * Unassigning a source drops its on-hand contribution to zero, which can change the aggregate or the
- * per-source view. The old quantity is snapshotted before the delete so the after-plugin can treat
- * the new quantity as zero and let the shared decider judge the level change. Best-effort.
  */
 class PurgeOnSourceItemsDelete
 {
-    /**
-     * @var array<int, array<string, float>>
-     */
-    private array $snapshots = [];
-
     /**
      * @param GetEnabledStoreIds $getEnabledStoreIds
      * @param SnapshotSourceItemQty $snapshotSourceItemQty
@@ -48,18 +39,21 @@ class PurgeOnSourceItemsDelete
     }
 
     /**
-     * Snapshot the current per-source quantity before the delete.
+     * Snapshot before deleting and purge affected fragments after the delete succeeds.
      *
      * @param SourceItemsDeleteInterface $subject
+     * @param callable $proceed
      * @param \Magento\InventoryApi\Api\Data\SourceItemInterface[] $sourceItems
-     * @return void
+     * @return mixed
      * @SuppressWarnings(PHPMD.UnusedFormalParameter)
      */
-    public function beforeExecute(SourceItemsDeleteInterface $subject, array $sourceItems)
+    public function aroundExecute(SourceItemsDeleteInterface $subject, callable $proceed, array $sourceItems)
     {
+        $enabled = false;
         $snapshot = [];
         try {
-            if ($this->getEnabledStoreIds->execute() !== []) {
+            $enabled = $this->getEnabledStoreIds->execute() !== [];
+            if ($enabled) {
                 $snapshot = $this->snapshotSourceItemQty->execute($sourceItems);
             }
         } catch (\Throwable $e) {
@@ -68,33 +62,21 @@ class PurgeOnSourceItemsDelete
                 ['exception' => $e]
             );
         }
-        $this->snapshots[] = $snapshot;
-    }
 
-    /**
-     * Purge the fragment for every SKU whose removed source moved the displayed value.
-     *
-     * @param SourceItemsDeleteInterface $subject
-     * @param mixed $result
-     * @param \Magento\InventoryApi\Api\Data\SourceItemInterface[] $sourceItems
-     * @return mixed
-     * @SuppressWarnings(PHPMD.UnusedFormalParameter)
-     */
-    public function afterExecute(SourceItemsDeleteInterface $subject, $result, array $sourceItems)
-    {
-        $snapshot = array_pop($this->snapshots) ?? [];
-        try {
-            if ($this->getEnabledStoreIds->execute() !== []) {
+        $result = $proceed($sourceItems);
+
+        if ($enabled) {
+            try {
                 $deltas = $this->sourceItemDeltaBuilder->build($sourceItems, $snapshot, true);
                 if ($deltas) {
                     $this->dispatchPurge->execute($this->resolveSkusToPurge->execute($deltas));
                 }
+            } catch (\Throwable $e) {
+                $this->logger->error(
+                    'Stock visualizer cache purge failed: ' . $e->getMessage(),
+                    ['exception' => $e]
+                );
             }
-        } catch (\Throwable $e) {
-            $this->logger->error(
-                'Stock visualizer cache purge failed: ' . $e->getMessage(),
-                ['exception' => $e]
-            );
         }
 
         return $result;

@@ -38,6 +38,8 @@ class SourceItemImporter
         'use_config_min_qty' => null,
         'backorders' => null,
         'use_config_backorders' => null,
+        'manage_stock' => null,
+        'use_config_manage_stock' => null,
         'out_of_stock_qty' => null, // alias for min_qty
         'allow_backorders' => null // alias for backorders
     ];
@@ -95,7 +97,9 @@ class SourceItemImporter
         $skus = [];
 
         $isSingleSourceMode = $this->isSingleSourceMode->execute();
-        $existingSourceItemsBySKU = $isSingleSourceMode && !$this->someRowOmitsQuantity($stockData, $importedData)
+        $canSkipExistingLookup = $isSingleSourceMode
+            && !$this->someRowOmitsQuantityOrStatus($stockData, $importedData);
+        $existingSourceItemsBySKU = $canSkipExistingLookup
             ? []
             : $this->getSourceItems(array_keys($stockData));
         $defaultSourceCode = $this->defaultSourceProvider->getCode();
@@ -118,7 +122,13 @@ class SourceItemImporter
                         $importedRow
                     )
                 );
-                $sourceItem->setStatus((int) ($stockDatum['is_in_stock'] ?? 0));
+                $sourceItem->setStatus(
+                    $this->resolveDefaultSourceStatus(
+                        $stockDatum,
+                        $sources[$defaultSourceCode] ?? null,
+                        $importedRow
+                    )
+                );
                 $sourceItems[] = $sourceItem;
             }
 
@@ -199,7 +209,7 @@ class SourceItemImporter
 
         return $this->shouldUpdateDefaultSourceItem(
             $sku,
-            (bool) ($importedRow['qty'] ?? false),
+            $this->importCarriesQuantity($importedRow),
             $hasDefaultSource,
             $isSingleSourceMode
         );
@@ -226,16 +236,48 @@ class SourceItemImporter
     }
 
     /**
-     * Tell whether any row of the import omits its quantity.
+     * Resolve status for default source item.
+     *
+     * @param array $stockDatum
+     * @param array|null $defaultSourceItem
+     * @param array $importedRow
+     * @return int
+     */
+    private function resolveDefaultSourceStatus(
+        array $stockDatum,
+        ?array $defaultSourceItem,
+        array $importedRow
+    ): int {
+        $hasStoredStatus = $defaultSourceItem !== null
+            && array_key_exists(SourceItemInterface::STATUS, $defaultSourceItem);
+
+        if (!array_key_exists('is_in_stock', $stockDatum) || $stockDatum['is_in_stock'] === null) {
+            return $hasStoredStatus ? (int) $defaultSourceItem[SourceItemInterface::STATUS] : 0;
+        }
+
+        if (!$this->importCarriesStatus($importedRow)
+            && empty($stockDatum['stock_status_changed_auto'])
+            && !array_intersect_key($importedRow, self::STOCK_CONFIGURATION_FIELDS)
+            && $hasStoredStatus
+        ) {
+            return (int) $defaultSourceItem[SourceItemInterface::STATUS];
+        }
+
+        return (int) $stockDatum['is_in_stock'];
+    }
+
+    /**
+     * Check whether any imported row omits quantity or stock status.
      *
      * @param array $stockData
      * @param array $importedData
      * @return bool
      */
-    private function someRowOmitsQuantity(array $stockData, array $importedData): bool
+    private function someRowOmitsQuantityOrStatus(array $stockData, array $importedData): bool
     {
         foreach (array_keys($stockData) as $sku) {
-            if (!$this->importCarriesQuantity($importedData[(string) $sku] ?? [])) {
+            $row = $importedData[(string) $sku] ?? [];
+            if (!$this->importCarriesQuantity($row) || !$this->importCarriesStatus($row)) {
                 return true;
             }
         }
@@ -255,6 +297,17 @@ class SourceItemImporter
     }
 
     /**
+     * Tell whether an import row carries a usable stock status.
+     *
+     * @param array $importedRow
+     * @return bool
+     */
+    private function importCarriesStatus(array $importedRow): bool
+    {
+        return isset($importedRow['is_in_stock']) && $importedRow['is_in_stock'] !== '';
+    }
+
+    /**
      * Fetch product's source items
      *
      * @param array $skus
@@ -266,7 +319,8 @@ class SourceItemImporter
             SourceItemResourceModel::ID_FIELD_NAME,
             SourceItemInterface::SOURCE_CODE,
             SourceItemInterface::SKU,
-            SourceItemInterface::QUANTITY
+            SourceItemInterface::QUANTITY,
+            SourceItemInterface::STATUS
         ];
         $result = [];
         foreach ($this->sourceItemResourceModel->findAllBySkus($skus, $fields) as $item) {

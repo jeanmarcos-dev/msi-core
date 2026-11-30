@@ -7,7 +7,10 @@ declare(strict_types=1);
 
 namespace Magento\InventoryConfigurableProduct\Test\Unit\Model;
 
+use Magento\Catalog\Api\Data\ProductInterface;
 use Magento\Catalog\Model\Product;
+use Magento\Framework\EntityManager\EntityMetadataInterface;
+use Magento\Framework\EntityManager\MetadataPool;
 use Magento\InventoryConfigurableProduct\Model\GetParentIdsWithSalableChildren;
 use Magento\InventoryConfigurableProduct\Model\SalableChildren;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -28,7 +31,11 @@ class SalableChildrenTest extends TestCase
     protected function setUp(): void
     {
         $this->getParentIds = $this->createMock(GetParentIdsWithSalableChildren::class);
-        $this->salableChildren = new SalableChildren($this->getParentIds);
+        $metadata = $this->createMock(EntityMetadataInterface::class);
+        $metadata->method('getLinkField')->willReturn('entity_id');
+        $metadataPool = $this->createMock(MetadataPool::class);
+        $metadataPool->method('getMetadata')->with(ProductInterface::class)->willReturn($metadata);
+        $this->salableChildren = new SalableChildren($this->getParentIds, $metadataPool);
     }
 
     public function testPreloadResolvesEveryParentWithASingleQuery(): void
@@ -115,6 +122,27 @@ class SalableChildrenTest extends TestCase
         $this->getParentIds->expects(self::never())->method('execute');
 
         $this->salableChildren->preload([], 1);
+    }
+
+    public function testMatchesParentByRowIdWhenLinkFieldDiffersFromEntityId(): void
+    {
+        $metadata = $this->createMock(EntityMetadataInterface::class);
+        $metadata->method('getLinkField')->willReturn('row_id');
+        $metadataPool = $this->createMock(MetadataPool::class);
+        $metadataPool->method('getMetadata')->with(ProductInterface::class)->willReturn($metadata);
+
+        $parent = $this->createMock(Product::class);
+        $parent->method('getId')->willReturn(10);
+        $parent->method('getData')->with('row_id')->willReturn(42);
+
+        $this->getParentIds->expects(self::once())
+            ->method('execute')
+            ->with([$parent], 1)
+            ->willReturn([42]);
+
+        $salableChildren = new SalableChildren($this->getParentIds, $metadataPool);
+
+        self::assertTrue($salableChildren->exist($parent, 1));
     }
 
     /**

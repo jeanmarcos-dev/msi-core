@@ -26,6 +26,22 @@
         <plugin name="stock_visualizer_purge_on_source_items_delete"
                 type="Magento\InventoryStockVisualizer\Plugin\InventoryApi\PurgeOnSourceItemsDelete"/>
     </type>
+    <type name="Magento\InventoryCatalog\Model\ResourceModel\BulkInventoryTransfer">
+        <plugin name="stock_visualizer_purge_on_bulk_inventory_transfer"
+                type="Magento\InventoryStockVisualizer\Plugin\InventoryCatalog\PurgeOnBulkInventoryTransfer"/>
+    </type>
+    <type name="Magento\InventoryCatalog\Model\ResourceModel\TransferInventoryPartially">
+        <plugin name="stock_visualizer_purge_on_transfer_inventory_partially"
+                type="Magento\InventoryStockVisualizer\Plugin\InventoryCatalog\PurgeOnTransferInventoryPartially"/>
+    </type>
+    <type name="Magento\InventoryCatalog\Model\ResourceModel\BulkSourceUnassign">
+        <plugin name="stock_visualizer_purge_on_bulk_source_unassign"
+                type="Magento\InventoryStockVisualizer\Plugin\InventoryCatalog\PurgeOnBulkSourceUnassign"/>
+    </type>
+    <type name="Magento\Inventory\Model\ResourceModel\SourceItem\DecrementQtyForMultipleSourceItem">
+        <plugin name="stock_visualizer_purge_on_decrement_source_item_qty"
+                type="Magento\InventoryStockVisualizer\Plugin\Inventory\PurgeOnDecrementSourceItemQty"/>
+    </type>
     <type name="Magento\InventoryIndexer\Indexer\Stock\SkuListsProcessor">
         <arguments>
             <argument name="saleabilityChangesProcessorsPool" xsi:type="array">

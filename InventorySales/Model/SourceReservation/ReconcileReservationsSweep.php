@@ -60,7 +60,7 @@ class ReconcileReservationsSweep
         }
 
         $stockIds = array_values(array_unique(array_column($compensations, 'stock_id')));
-        if (!$dryRun) {
+        if (!$dryRun && count($eligible) <= $limit) {
             $this->abandonedPlacementMark->advance();
         }
 

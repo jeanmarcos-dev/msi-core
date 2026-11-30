@@ -56,36 +56,98 @@ class IndexDataFiller
     public function fillIndex(IndexName $indexName, SkuListInStock $skuListInStock, string $connectionName): void
     {
         $stockId = $skuListInStock->getStockId();
-        $this->reservationsIndexTable->createTable($stockId);
-        $this->prepareReservationsIndexData->execute($stockId);
-
-        $skuList = $skuListInStock->getSkuList();
-        if ($skuList) {
-            $productTypesBySkus = $this->getProductTypesBySkus->execute($skuList);
-            $uniqueTypes = array_unique(array_values(array_filter($productTypesBySkus, fn($type) => $type !== null)));
-            $productSkusByTypes = array_fill_keys($uniqueTypes, []);
-            foreach ($productTypesBySkus as $sku => $type) {
-                if ($type !== null) {
-                    $productSkusByTypes[$type][] = (string)$sku;
-                }
-            }
-
-            $sourceItemManagementTypes = $this->getSourceItemManagementProductTypes->execute();
-            $composableSkusByTypes = array_intersect_key($productSkusByTypes, array_flip($sourceItemManagementTypes));
-            $compositeSkusByTypes = array_diff_key($productSkusByTypes, $composableSkusByTypes);
-
-            $composableSkus = array_merge([], ...array_values($composableSkusByTypes));
-            if ($composableSkus) {
-                $data = $this->dataProvider->getData($stockId, $composableSkus);
-                $this->replaceRows($indexName, $composableSkus, $data, $connectionName);
-            }
-        } else {
-            $data = $this->dataProvider->getData($stockId);
-            $this->indexStructureHandler->saveIndex($indexName, new ArrayIterator($data), $connectionName);
-            $composableSkus = array_map('strval', array_keys($data));
-            $compositeSkusByTypes = [];
+        $useTempTable = $this->canUseTemporaryTable($connectionName);
+        if ($useTempTable) {
+            $this->reservationsIndexTable->createTable($stockId);
         }
 
+        try {
+            if ($useTempTable) {
+                $this->prepareReservationsIndexData->execute($stockId);
+            }
+
+            $skuList = $skuListInStock->getSkuList();
+            [$composableSkus, $compositeSkusByTypes] = $this->fillPrimaryIndex(
+                $indexName,
+                $stockId,
+                $skuList,
+                $connectionName
+            );
+            $compositeSkusByTypes = $this->mergeSiblingSkus($composableSkus, $compositeSkusByTypes);
+            $this->fillCompositeIndex($indexName, $stockId, $compositeSkusByTypes, (bool)$skuList, $connectionName);
+        } finally {
+            if ($useTempTable) {
+                $this->reservationsIndexTable->dropTable($stockId);
+            }
+        }
+    }
+
+    /**
+     * Fill stock index rows for composable (source-managed) SKUs and return composable and composite SKU groups.
+     *
+     * @param IndexName $indexName
+     * @param int $stockId
+     * @param string[] $skuList
+     * @param string $connectionName
+     * @return array
+     */
+    private function fillPrimaryIndex(
+        IndexName $indexName,
+        int $stockId,
+        array $skuList,
+        string $connectionName
+    ): array {
+        if (!$skuList) {
+            $data = $this->dataProvider->getData($stockId);
+            $this->indexStructureHandler->saveIndex($indexName, new ArrayIterator($data), $connectionName);
+
+            return [array_map('strval', array_keys($data)), []];
+        }
+
+        [$composableSkus, $compositeSkusByTypes] = $this->partitionSkusByManagement($skuList);
+        if ($composableSkus) {
+            $data = $this->dataProvider->getData($stockId, $composableSkus);
+            $this->replaceRows($indexName, $composableSkus, $data, $connectionName);
+        }
+
+        return [$composableSkus, $compositeSkusByTypes];
+    }
+
+    /**
+     * Partition a SKU list into source-item-managed SKUs and composite SKUs grouped by product type.
+     *
+     * @param string[] $skuList
+     * @return array
+     */
+    private function partitionSkusByManagement(array $skuList): array
+    {
+        $productTypesBySkus = $this->getProductTypesBySkus->execute($skuList);
+        $productSkusByTypes = [];
+        foreach ($productTypesBySkus as $sku => $type) {
+            if ($type !== null) {
+                $productSkusByTypes[$type][] = (string)$sku;
+            }
+        }
+
+        $sourceItemManagementTypes = $this->getSourceItemManagementProductTypes->execute();
+        $composableSkusByTypes = array_intersect_key(
+            $productSkusByTypes,
+            array_flip($sourceItemManagementTypes)
+        );
+        $compositeSkusByTypes = array_diff_key($productSkusByTypes, $composableSkusByTypes);
+
+        return [array_merge([], ...array_values($composableSkusByTypes)), $compositeSkusByTypes];
+    }
+
+    /**
+     * Merge parent composite SKUs resolved from updated composable children into the type map.
+     *
+     * @param string[] $composableSkus
+     * @param array $compositeSkusByTypes
+     * @return array
+     */
+    private function mergeSiblingSkus(array $composableSkus, array $compositeSkusByTypes): array
+    {
         $siblingsGroupedByType = $this->siblingProductsProvidersPool->getSiblingsGroupedByType($composableSkus);
         foreach ($siblingsGroupedByType as $productType => $siblingSkus) {
             $compositeSkusByTypes[$productType] = isset($compositeSkusByTypes[$productType])
@@ -96,18 +158,56 @@ class IndexDataFiller
                 : array_map('strval', $siblingSkus);
         }
 
+        return $compositeSkusByTypes;
+    }
+
+    /**
+     * Write index rows for composite products grouped by product type.
+     *
+     * @param IndexName $indexName
+     * @param int $stockId
+     * @param array $compositeSkusByTypes
+     * @param bool $isPartial
+     * @param string $connectionName
+     * @return void
+     */
+    private function fillCompositeIndex(
+        IndexName $indexName,
+        int $stockId,
+        array $compositeSkusByTypes,
+        bool $isPartial,
+        string $connectionName
+    ): void {
         $indexAlias = IndexAlias::from($indexName->getAlias()->getValue());
         foreach ($compositeSkusByTypes as $productType => $skus) {
             $data = $this->dataProvider->getSiblingsData($stockId, $productType, $skus, $indexAlias);
-            if ($skuList) {
-                // Partial reindex. When full reindex, replica table is used, so no cleaning is required.
+            if ($isPartial) {
                 $this->replaceRows($indexName, $skus, $data, $connectionName);
             } else {
                 $this->indexStructureHandler->saveIndex($indexName, new ArrayIterator($data), $connectionName);
             }
         }
+    }
 
-        $this->reservationsIndexTable->dropTable($stockId);
+    /**
+     * Allow temporary table DDL only outside active database transactions for GTID consistency.
+     *
+     * @param string $connectionName
+     * @return bool
+     */
+    private function canUseTemporaryTable(string $connectionName): bool
+    {
+        if ($this->resourceConnection->getConnection($connectionName)->getTransactionLevel() > 0) {
+            return false;
+        }
+        if ($connectionName !== ResourceConnection::DEFAULT_CONNECTION
+            && $this->resourceConnection->getConnection(ResourceConnection::DEFAULT_CONNECTION)
+                ->getTransactionLevel() > 0
+        ) {
+            return false;
+        }
+
+        return true;
     }
 
     /**

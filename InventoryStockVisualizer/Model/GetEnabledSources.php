@@ -23,6 +23,8 @@ class GetEnabledSources
     }
 
     /**
+     * List enabled sources for the stock with opaque storefront keys.
+     *
      * @param int $stockId
      * @return array<int, array{code: string, name: string}>
      */
@@ -32,7 +34,10 @@ class GetEnabledSources
         foreach ($this->getSourcesAssignedToStock->execute($stockId) as $source) {
             if ($source->isEnabled()) {
                 $code = (string) $source->getSourceCode();
-                $sources[] = ['code' => $code, 'name' => $source->getName() ?: $code];
+                $sources[] = [
+                    'code' => SourceKey::forCode($code),
+                    'name' => (string) ($source->getName() ?: ''),
+                ];
             }
         }
 

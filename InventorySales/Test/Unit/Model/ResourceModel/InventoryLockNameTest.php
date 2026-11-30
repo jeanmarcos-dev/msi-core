@@ -102,6 +102,20 @@ class InventoryLockNameTest extends TestCase
         );
     }
 
+    public function testPartsAreNormalizedCaseInsensitively(): void
+    {
+        $builder = $this->builder('shop');
+
+        self::assertSame(
+            $builder->build(InventoryLockName::SOURCE, 'SKU-1', 'SLR_A'),
+            $builder->build(InventoryLockName::SOURCE, 'sku-1', 'slr_a')
+        );
+        self::assertSame(
+            $builder->build(InventoryLockName::STOCK, '1', 'SKU-1'),
+            $builder->build(InventoryLockName::STOCK, '1', 'sku-1')
+        );
+    }
+
     private function builder(string $dbname): InventoryLockName
     {
         $deploymentConfig = $this->createStub(DeploymentConfig::class);

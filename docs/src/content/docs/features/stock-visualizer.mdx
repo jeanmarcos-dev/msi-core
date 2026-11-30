@@ -39,9 +39,16 @@ can be overridden per product through a dedicated *Stock Visualizer* attribute g
 <StockLevelsDiagram />
 
 Availability is computed server-side against the current website's stock, resolved through the sales
-channel, so one website's cached fragment can never stand in for another's. Out-of-stock products
-render the status alone: the panel skips the client component, so no call to action is offered and no
-fragment is requested.
+channel, so one website's cached fragment can never stand in for another's. Salability delegates to
+`IsProductSalableInterface`, so products with `manage_stock = 0` or backorders enabled are reported as
+in stock even when their salable quantity is `0`. Out-of-stock products render the status alone: the
+panel skips the client component, so no call to action is offered and no fragment is requested.
+
+Storefront endpoints verify that the requested product is accessible on the current website (enabled,
+assigned to the website, and visible individually or as a child of a visible composite product). Per-source
+JSON responses use opaque hashed source keys (`SourceKey`) rather than raw `source_code` strings, and
+`product/bundleMax` enforces `composite_bundle_mode = max` and prevents exact-stock probing when display
+type is `level`.
 
 ## Composite product types
 
@@ -73,7 +80,7 @@ All settings live under `cataloginventory/stock_visualizer`.
 | `enabled` | `0` | Show the panel on the product page. |
 | `display_type` | `level` | `level` (traffic light) or `quantity` (exact number). |
 | `mode` | `on_demand` | `on_demand` (fetch on click) or `instant` (fetch on load) for AJAX availability. |
-| `ttl` | `0` | Public-cache lifetime of the AJAX fragments, in seconds; `0` purges by tag only. |
+| `ttl` | `0` | Shared edge/FPC `s-maxage` lifetime of AJAX fragments in seconds (`0` falls back to FPC TTL); browsers always receive `max-age=0, must-revalidate` so tag purges take effect immediately. |
 | `level_basis` | `quantity` | Compare the salable quantity to absolute thresholds or to a per-product full quantity. |
 | `level_high` | `10` | Above this the level is high. |
 | `level_low` | `3` | Above this, and up to `level_high`, the level is medium; at or below it, low. |
@@ -99,9 +106,11 @@ purged at three seams, all best-effort: a failure is logged and never breaks che
 - **Demand.** A plugin on `AppendReservationsInterface` catches reservation writes (order, cancel,
   refund, RMA, import). In level mode it purges only when the level bucket changes; in quantity mode it
   purges every touched SKU.
-- **Supply.** Plugins on `SourceItemsSaveInterface` and `SourceItemsDeleteInterface` snapshot the old
-  per-source quantity and purge on quantity changes that never flip salability, which the index-driven
-  backstop would miss.
+- **Supply.** Stateless `aroundExecute` plugins on `SourceItemsSaveInterface` and
+  `SourceItemsDeleteInterface` snapshot effective per-source quantity (treating `status = 0` as `0`)
+  so both quantity edits and status-only flips purge affected fragments. Resource-level stock writers
+  (`BulkInventoryTransfer`, `TransferInventoryPartially`, `BulkSourceUnassign`, and
+  `DecrementQtyForMultipleSourceItem`) also dispatch purges directly.
 - **Salability backstop.** A salability-change processor in the inventory indexer purges on flips that
   arrive through reindex.
 
@@ -112,9 +121,9 @@ rules, and `DispatchPurge`, which either flushes synchronously or offloads to th
 admin, cron and consumer context, outside any storefront request, so the gate and the rules look at
 every store view: a SKU is purged when any store view that shows the panel would display it
 differently, judged with that store view's own display type and thresholds. The tag is per product, so
-one purge refreshes the fragment in every store. The async path
-collapses a burst of writes for the same SKU into a single purge through a short-lived cache guard; the
-consumer clears the guard first and then flushes live state, so the last write wins.
+one purge refreshes the fragment in every store. The async path persists its short-lived coalescing
+cache guard **before** publishing to the queue (removing it if publishing throws); the consumer clears
+the guard first and then flushes live state, so fast consumers never race against a delayed guard write.
 
 The purge strategy follows the inventory indexer: when the *Inventory* index runs **on schedule**,
 purges go to the queue; when it runs **on save**, they flush synchronously. The queue is
@@ -122,7 +131,9 @@ database-backed, so no RabbitMQ is required.
 
 **Configuration changes show immediately.** Every fragment request carries a short config fingerprint
 (`_cv`) derived from the display settings. Changing any display setting mints a fresh cache key, so the
-new output is served on the next load without a manual cache flush.
+new output is served on the next load without a manual cache flush. Requests carrying a stale or
+arbitrary `_cv` token are served with `Cache-Control: no-store` so invalid tokens cannot pollute shared
+caches.
 
 ## Operational requirements
 

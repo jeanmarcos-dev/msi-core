@@ -13,6 +13,7 @@ use Magento\Framework\Exception\LocalizedException;
 use Magento\InventoryConfigurationApi\Model\IsSourceItemManagementAllowedForProductTypeInterface;
 use Magento\InventoryReservationsApi\Model\SourceReservationsConfig;
 use Magento\InventorySalesApi\Api\GetProductSalableQtyInterface;
+use Magento\InventorySalesApi\Api\IsProductSalableInterface;
 use Magento\InventoryStockVisualizer\Api\Data\StockViewInterface;
 use Magento\InventoryStockVisualizer\Api\Data\StockViewInterfaceFactory;
 use Magento\InventoryStockVisualizer\Api\GetStockViewInterface;
@@ -38,6 +39,8 @@ class GetStockView implements GetStockViewInterface
      * @param ProductRepositoryInterface $productRepository
      * @param SourceViewBuilder $sourceViewBuilder
      * @param CompositeViewBuilder $compositeViewBuilder
+     * @param IsProductSalableInterface $isProductSalable
+     * @SuppressWarnings(PHPMD.ExcessiveParameterList)
      */
     public function __construct(
         private readonly GetProductSalableQtyInterface $getProductSalableQty,
@@ -48,7 +51,8 @@ class GetStockView implements GetStockViewInterface
         private readonly IsSourceItemManagementAllowedForProductTypeInterface $isSourceItemManagementAllowed,
         private readonly ProductRepositoryInterface $productRepository,
         private readonly SourceViewBuilder $sourceViewBuilder,
-        private readonly CompositeViewBuilder $compositeViewBuilder
+        private readonly CompositeViewBuilder $compositeViewBuilder,
+        private readonly IsProductSalableInterface $isProductSalable
     ) {
     }
 
@@ -70,6 +74,12 @@ class GetStockView implements GetStockViewInterface
             $salableQty = 0.0;
         }
 
+        try {
+            $salable = $this->isProductSalable->execute($sku, $stockId);
+        } catch (LocalizedException $e) {
+            $salable = $salableQty > 0.0;
+        }
+
         $sources = $this->config->getScope() === Config::SCOPE_PER_SOURCE
             ? $this->sourceViewBuilder->build($sku, $stockId, $slrEnabled)
             : [];
@@ -81,6 +91,7 @@ class GetStockView implements GetStockViewInterface
             'salableQty' => $salableQty,
             'sourceReservationsEnabled' => $slrEnabled,
             'sources' => $sources,
+            'salable' => $salable,
         ]);
 
         $this->eventManager->dispatch(

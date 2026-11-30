@@ -9,6 +9,7 @@ namespace Magento\InventorySales\Test\Unit\Plugin\Inventory;
 
 use Magento\Inventory\Model\SourceItem\Command\DecrementSourceItemQty;
 use Magento\InventoryApi\Api\Data\SourceItemInterface;
+use Magento\InventorySales\Model\SourceReservation\DeferredOversellCheck;
 use Magento\InventorySales\Model\SourceReservation\DetectSourceItemsOversell;
 use Magento\InventorySales\Plugin\Inventory\DetectOversellOnDecrementSourceItemQtyPlugin;
 use PHPUnit\Framework\TestCase;
@@ -24,7 +25,7 @@ class DetectOversellOnDecrementSourceItemQtyPluginTest extends TestCase
             return [];
         });
 
-        $plugin = new DetectOversellOnDecrementSourceItemQtyPlugin($detect);
+        $plugin = new DetectOversellOnDecrementSourceItemQtyPlugin($detect, new DeferredOversellCheck($detect));
         $result = $plugin->afterExecute(
             $this->createMock(DecrementSourceItemQty::class),
             null,
@@ -36,6 +37,25 @@ class DetectOversellOnDecrementSourceItemQtyPluginTest extends TestCase
 
         self::assertNull($result);
         self::assertSame([['source_code' => 'src-a', 'sku' => 'sku-1']], $captured);
+    }
+
+    public function testCollectsPairsWithoutRunningDetectorWhileDeferred(): void
+    {
+        $detect = $this->createMock(DetectSourceItemsOversell::class);
+        $detect->expects(self::once())
+            ->method('execute')
+            ->with([['source_code' => 'src-a', 'sku' => 'sku-1']]);
+
+        $deferred = new DeferredOversellCheck($detect);
+        $plugin = new DetectOversellOnDecrementSourceItemQtyPlugin($detect, $deferred);
+
+        $deferred->begin();
+        $plugin->afterExecute(
+            $this->createMock(DecrementSourceItemQty::class),
+            null,
+            [['source_item' => $this->sourceItem('src-a', 'sku-1'), 'qty_to_decrement' => 2.0]]
+        );
+        $deferred->end();
     }
 
     private function sourceItem(string $source, string $sku): SourceItemInterface

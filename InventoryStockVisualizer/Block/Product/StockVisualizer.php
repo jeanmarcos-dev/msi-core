@@ -224,6 +224,25 @@ class StockVisualizer extends Template implements IdentityInterface
     }
 
     /**
+     * Build the storefront source scaffold, omitting display names when source labels are hidden.
+     *
+     * @return array<int, array{code: string, name: string}>
+     */
+    private function buildSourceScaffold(): array
+    {
+        $showLabels = $this->showSourceLabels();
+        $rows = [];
+        foreach ($this->getScaffoldSources() as $source) {
+            $rows[] = [
+                'code' => $source['code'],
+                'name' => $showLabels ? $source['name'] : '',
+            ];
+        }
+
+        return $rows;
+    }
+
+    /**
      * Whether per-source labels are shown.
      *
      * @return bool
@@ -354,7 +373,7 @@ class StockVisualizer extends Template implements IdentityInterface
                 'perSource' => $perSource,
                 'hideEmptySources' => $this->config->hideEmptySources(),
                 'showSourceLabels' => $this->showSourceLabels(),
-                'sourceScaffold' => $perSource ? array_values($this->getScaffoldSources()) : [],
+                'sourceScaffold' => $perSource ? $this->buildSourceScaffold() : [],
                 'sourcesVisible' => $perSource && !$onDemand,
                 'loading' => !$onDemand,
                 'showPrompt' => false,
@@ -366,7 +385,7 @@ class StockVisualizer extends Template implements IdentityInterface
                 'perSource' => $perSource,
                 'hideEmptySources' => $this->config->hideEmptySources(),
                 'showSourceLabels' => $this->showSourceLabels(),
-                'sourceScaffold' => $perSource ? array_values($this->getScaffoldSources()) : [],
+                'sourceScaffold' => $perSource ? $this->buildSourceScaffold() : [],
                 'loading' => false,
                 'showPrompt' => true,
                 'showCta' => false,

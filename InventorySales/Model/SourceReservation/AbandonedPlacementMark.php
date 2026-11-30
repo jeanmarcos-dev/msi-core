@@ -56,9 +56,13 @@ class AbandonedPlacementMark
             return;
         }
 
+        $nextId = ($mark !== null && $this->isValid($mark, $state))
+            ? max($mark['reservation_id'], $state['newest'])
+            : $state['newest'];
+
         $this->flagManager->saveFlag(
             self::FLAG_CODE,
-            ['reservation_id' => $state['newest'], 'recorded_at' => $state['now']]
+            ['reservation_id' => $nextId, 'recorded_at' => $state['now']]
         );
     }
 
@@ -86,7 +90,9 @@ class AbandonedPlacementMark
      */
     private function isValid(array $mark, array $state): bool
     {
-        return $mark['reservation_id'] <= $state['newest'] && $mark['recorded_at'] <= $state['now'];
+        return $mark['reservation_id'] >= 0
+            && $mark['reservation_id'] <= $state['high_water']
+            && $mark['recorded_at'] <= $state['now'];
     }
 
     /**
@@ -102,20 +108,28 @@ class AbandonedPlacementMark
     }
 
     /**
-     * Read the highest reservation id written so far and the database clock in one query.
+     * Read the highest reservation id, monotonic table high-water mark, and database clock.
      *
      * @return array
      */
     private function tableState(): array
     {
         $connection = $this->resourceConnection->getConnection();
+        $tableName = $this->resourceConnection->getTableName('inventory_reservation');
         $row = $connection->fetchRow(
             $connection->select()->from(
-                $this->resourceConnection->getTableName('inventory_reservation'),
+                $tableName,
                 ['newest' => 'MAX(reservation_id)', 'now' => 'UNIX_TIMESTAMP()']
             )
         );
+        $newest = (int)($row['newest'] ?? 0);
+        $autoIncrement = (int)$connection->fetchOne(
+            'SELECT AUTO_INCREMENT FROM information_schema.TABLES'
+            . ' WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?',
+            [$tableName]
+        );
+        $highWater = max($newest, $autoIncrement > 0 ? $autoIncrement - 1 : 0);
 
-        return ['newest' => (int)($row['newest'] ?? 0), 'now' => (int)($row['now'] ?? 0)];
+        return ['newest' => $newest, 'high_water' => $highWater, 'now' => (int)($row['now'] ?? 0)];
     }
 }

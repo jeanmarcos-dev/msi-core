@@ -90,8 +90,7 @@ class PurgeOnSourceItemsDeleteTest extends TestCase
         $this->resolveSkusToPurge->expects($this->once())->method('execute')->with($deltas)->willReturn(['SKU-1']);
         $this->dispatchPurge->expects($this->once())->method('execute')->with(['SKU-1']);
 
-        $this->plugin->beforeExecute($this->subject, $items);
-        $this->assertNull($this->plugin->afterExecute($this->subject, null, $items));
+        $this->plugin->aroundExecute($this->subject, static fn (array $deleted) => null, $items);
     }
 
     public function testAPanelEnabledOnlyOnAStoreViewStillPurges(): void
@@ -104,8 +103,7 @@ class PurgeOnSourceItemsDeleteTest extends TestCase
         $this->resolveSkusToPurge->method('execute')->willReturn(['SKU-1']);
         $this->dispatchPurge->expects($this->once())->method('execute')->with(['SKU-1']);
 
-        $this->plugin->beforeExecute($this->subject, $items);
-        $this->plugin->afterExecute($this->subject, null, $items);
+        $this->plugin->aroundExecute($this->subject, static fn (array $deleted) => null, $items);
     }
 
     public function testDisabledDoesNothing(): void
@@ -116,8 +114,7 @@ class PurgeOnSourceItemsDeleteTest extends TestCase
         $this->deltaBuilder->expects($this->never())->method('build');
         $this->dispatchPurge->expects($this->never())->method('execute');
 
-        $this->plugin->beforeExecute($this->subject, $items);
-        $this->plugin->afterExecute($this->subject, null, $items);
+        $this->plugin->aroundExecute($this->subject, static fn (array $deleted) => null, $items);
     }
 
     public function testNoDeltasDoesNotDispatch(): void
@@ -129,7 +126,6 @@ class PurgeOnSourceItemsDeleteTest extends TestCase
         $this->resolveSkusToPurge->expects($this->never())->method('execute');
         $this->dispatchPurge->expects($this->never())->method('execute');
 
-        $this->plugin->beforeExecute($this->subject, $items);
-        $this->plugin->afterExecute($this->subject, null, $items);
+        $this->plugin->aroundExecute($this->subject, static fn (array $deleted) => null, $items);
     }
 }

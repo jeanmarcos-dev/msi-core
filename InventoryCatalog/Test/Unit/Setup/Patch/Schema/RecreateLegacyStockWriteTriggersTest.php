@@ -13,7 +13,6 @@ use Magento\InventoryCatalog\Setup\Patch\Schema\DetectLegacyStockWrites;
 use Magento\InventoryCatalog\Setup\Patch\Schema\RecreateLegacyStockWriteTriggers;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
-use Psr\Log\LoggerInterface;
 
 class RecreateLegacyStockWriteTriggersTest extends TestCase
 {
@@ -23,11 +22,6 @@ class RecreateLegacyStockWriteTriggersTest extends TestCase
     private $triggers;
 
     /**
-     * @var LoggerInterface|MockObject
-     */
-    private $logger;
-
-    /**
      * @var RecreateLegacyStockWriteTriggers
      */
     private $patch;
@@ -35,24 +29,34 @@ class RecreateLegacyStockWriteTriggersTest extends TestCase
     protected function setUp(): void
     {
         $this->triggers = $this->createMock(LegacyStockWriteTriggers::class);
-        $this->logger = $this->createMock(LoggerInterface::class);
-        $this->patch = new RecreateLegacyStockWriteTriggers($this->triggers, $this->logger);
+        $this->patch = new RecreateLegacyStockWriteTriggers($this->triggers);
     }
 
-    public function testApplyInstallsTheTriggersAgain(): void
+    public function testApplyReinstallsOnlyWhenTriggersAreAlreadyPresent(): void
     {
+        $this->triggers->method('hasAnyInstalled')->willReturn(true);
         $this->triggers->expects(self::once())->method('install');
-        $this->logger->expects(self::never())->method('warning');
 
         self::assertSame($this->patch, $this->patch->apply());
     }
 
-    public function testApplyLogsInsteadOfFailingTheUpgradeWhenTheDatabaseRefuses(): void
+    public function testApplyIsNoOpWhenTriggersAreNotInstalled(): void
     {
-        $this->triggers->method('install')->willThrowException(new Exception('no TRIGGER privilege'));
-        $this->logger->expects(self::once())->method('warning')->with(self::stringContains('no TRIGGER privilege'));
+        $this->triggers->method('hasAnyInstalled')->willReturn(false);
+        $this->triggers->expects(self::never())->method('install');
 
         self::assertSame($this->patch, $this->patch->apply());
+    }
+
+    public function testApplyPropagatesPrivilegeErrorsSoPatchRemainsRetryable(): void
+    {
+        $this->triggers->method('hasAnyInstalled')->willReturn(true);
+        $this->triggers->method('install')->willThrowException(new Exception('no TRIGGER privilege'));
+
+        $this->expectException(Exception::class);
+        $this->expectExceptionMessage('no TRIGGER privilege');
+
+        $this->patch->apply();
     }
 
     public function testItDependsOnTheFirstInstallation(): void

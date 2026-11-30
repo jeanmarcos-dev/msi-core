@@ -225,7 +225,7 @@ class SourceItemImporterTest extends TestCase
         );
     }
 
-    public function testItDoesNotLoadStoredSourceItemsInSingleSourceModeWhenEveryRowCarriesQuantity(): void
+    public function testItDoesNotLoadStoredSourceItemsInSingleSourceModeWhenEveryRowCarriesQuantityAndStatus(): void
     {
         $sku = 'simple';
         $this->skuStorageMock->method('has')->willReturn(true);
@@ -235,13 +235,101 @@ class SourceItemImporterTest extends TestCase
 
         $this->sourceItemResourceModelMock->expects(self::never())->method('findAllBySkus');
         $this->sourceItemMock->expects(self::once())->method('setQuantity')->with(9.0)->willReturnSelf();
+        $this->sourceItemMock->expects(self::once())->method('setStatus')->with(1)->willReturnSelf();
         $this->sourceItemsSaveMock->expects(self::once())->method('execute')->with([$this->sourceItemMock]);
 
         $this->plugin->afterProcess(
             $this->stockItemProcessorMock,
             '',
             [$sku => ['qty' => 9.0, 'is_in_stock' => 1]],
-            [$sku => ['sku' => $sku, 'qty' => 9]]
+            [$sku => ['sku' => $sku, 'qty' => 9, 'is_in_stock' => 1]]
+        );
+    }
+
+    public function testItPreservesStoredStatusWhenImportRowOmitsIsInStock(): void
+    {
+        $sku = 'simple';
+        $this->sourceItemResourceModelMock->method('findAllBySkus')->willReturn([
+            [
+                'sku' => $sku,
+                'source_code' => 'default',
+                'source_item_id' => 1,
+                'quantity' => 5.0,
+                'status' => 1,
+            ]
+        ]);
+        $this->skuStorageMock->method('has')->willReturn(true);
+        $this->defaultSourceMock->method('getCode')->willReturn('default');
+        $this->isSingleSourceModeMock->method('execute')->willReturn(true);
+        $this->sourceItemFactoryMock->method('create')->willReturn($this->sourceItemMock);
+        $this->sourceItemMock->method('setSku')->willReturnSelf();
+        $this->sourceItemMock->method('setSourceCode')->willReturnSelf();
+        $this->sourceItemMock->expects(self::once())->method('setQuantity')->with(12.0)->willReturnSelf();
+        $this->sourceItemMock->expects(self::once())->method('setStatus')->with(1)->willReturnSelf();
+        $this->sourceItemsSaveMock->expects(self::once())->method('execute')->with([$this->sourceItemMock]);
+
+        $this->plugin->afterProcess(
+            $this->stockItemProcessorMock,
+            '',
+            [$sku => ['qty' => 12.0]],
+            [$sku => ['sku' => $sku, 'qty' => '12']]
+        );
+    }
+
+    public function testItAppliesRecalculatedStatusWhenThresholdConfigChanges(): void
+    {
+        $sku = 'simple';
+        $this->sourceItemResourceModelMock->method('findAllBySkus')->willReturn([
+            [
+                'sku' => $sku,
+                'source_code' => 'default',
+                'source_item_id' => 1,
+                'quantity' => 3.0,
+                'status' => 0,
+            ]
+        ]);
+        $this->skuStorageMock->method('has')->willReturn(true);
+        $this->defaultSourceMock->method('getCode')->willReturn('default');
+        $this->isSingleSourceModeMock->method('execute')->willReturn(false);
+        $this->sourceItemFactoryMock->method('create')->willReturn($this->sourceItemMock);
+        $this->sourceItemMock->method('setSku')->willReturnSelf();
+        $this->sourceItemMock->method('setSourceCode')->willReturnSelf();
+        $this->sourceItemMock->expects(self::once())->method('setQuantity')->with(3.0)->willReturnSelf();
+        $this->sourceItemMock->expects(self::once())->method('setStatus')->with(1)->willReturnSelf();
+        $this->sourceItemsSaveMock->expects(self::once())->method('execute')->with([$this->sourceItemMock]);
+
+        $this->plugin->afterProcess(
+            $this->stockItemProcessorMock,
+            '',
+            [$sku => ['qty' => 3.0, 'is_in_stock' => 1, 'stock_status_changed_auto' => 1]],
+            [$sku => ['sku' => $sku, 'out_of_stock_qty' => '2']]
+        );
+    }
+
+    public function testItWritesExplicitZeroQuantityInMultiSourceMode(): void
+    {
+        $sku = 'simple';
+        $this->sourceItemResourceModelMock->method('findAllBySkus')->willReturn([
+            [
+                'sku' => $sku,
+                'source_code' => 'warehouse',
+                'source_item_id' => 2,
+                'quantity' => 10.0,
+                'status' => 1,
+            ]
+        ]);
+        $this->skuStorageMock->method('has')->willReturn(true);
+        $this->defaultSourceMock->method('getCode')->willReturn('default');
+        $this->isSingleSourceModeMock->method('execute')->willReturn(false);
+        $this->stubSourceItemCreation();
+        $this->sourceItemMock->expects(self::once())->method('setQuantity')->with(0.0)->willReturnSelf();
+        $this->sourceItemsSaveMock->expects(self::once())->method('execute')->with([$this->sourceItemMock]);
+
+        $this->plugin->afterProcess(
+            $this->stockItemProcessorMock,
+            '',
+            [$sku => ['qty' => 0.0, 'is_in_stock' => 0]],
+            [$sku => ['sku' => $sku, 'qty' => '0', 'is_in_stock' => '0']]
         );
     }
 

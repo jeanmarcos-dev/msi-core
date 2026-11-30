@@ -86,7 +86,10 @@ class SourceDeductionRequestFromShipmentFactory
 
         /** @var SalesEventExtensionInterface */
         $salesEventExtension = $this->salesEventExtensionFactory->create([
-            'data' => ['objectIncrementId' => (string)$shipment->getOrder()->getIncrementId()]
+            'data' => [
+                'objectIncrementId' => (string)$shipment->getOrder()->getIncrementId(),
+                'source_code' => $sourceCode,
+            ]
         ]);
 
         $salesEvent = $this->salesEventFactory->create([

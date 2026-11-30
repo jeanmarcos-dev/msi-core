@@ -64,7 +64,9 @@ class OptionsStatusSelectBuilder
         $indexTableName = $this->indexNameResolver->resolveName($indexName);
         $metadata = $this->metadataPool->getMetadata(ProductInterface::class);
         $productLinkField = $metadata->getLinkField();
-        $reservationsTableName = $this->reservationsIndexTable->getTableName($stockId);
+        $reservationsSource = $this->reservationsIndexTable->isTableCreated($stockId)
+            ? $this->resourceConnection->getTableName($this->reservationsIndexTable->getTableName($stockId))
+            : $this->reservationsIndexTable->getInlineSelect($stockId);
 
         // Every option of the bundle has to reach the result, including one whose selections are all
         // missing from the index. Starting from the index instead would drop the option entirely, and an
@@ -102,7 +104,7 @@ class OptionsStatusSelectBuilder
                 'stock_item_configuration.sku = product_entity.sku',
                 []
             )->joinLeft(
-                ['reservations' => $this->resourceConnection->getTableName($reservationsTableName)],
+                ['reservations' => $reservationsSource],
                 'reservations.sku = stock.sku',
                 []
             )->group(
