@@ -122,13 +122,22 @@ class CleanupReservations implements CleanupReservationsInterface
                 [
                     'reservation_ids' => 'GROUP_CONCAT(' . ReservationInterface::RESERVATION_ID . ')',
                     'reservation_count' => 'COUNT(*)',
+                    'max_reservation_id' => 'MAX(' . ReservationInterface::RESERVATION_ID . ')',
                     'object_key' => new Expression($objectKey),
                     'object_type' => new Expression(self::OBJECT_TYPE_KEY),
+                    'stock_id' => ReservationInterface::STOCK_ID,
+                    'sku' => ReservationInterface::SKU,
                     'source_code' => ReservationInterface::SOURCE_CODE,
                 ]
             )
             ->where($objectKey . ' IS NOT NULL')
-            ->group([$objectKey, self::OBJECT_TYPE_KEY, ReservationInterface::SOURCE_CODE])
+            ->group([
+                $objectKey,
+                self::OBJECT_TYPE_KEY,
+                ReservationInterface::STOCK_ID,
+                ReservationInterface::SKU,
+                ReservationInterface::SOURCE_CODE,
+            ])
             ->having('SUM(' . ReservationInterface::QUANTITY . ') = 0');
         $connection->query('SET group_concat_max_len = ' . $this->groupConcatMaxLen);
 
@@ -145,18 +154,24 @@ class CleanupReservations implements CleanupReservationsInterface
     private function getGroupReservationIds(string $field, array $group): array
     {
         $reservationIds = array_map('intval', explode(',', (string)$group['reservation_ids']));
-        if (count($reservationIds) === (int)$group['reservation_count']) {
+        $expectedCount = (int)$group['reservation_count'];
+        if (count($reservationIds) === $expectedCount) {
             return $reservationIds;
         }
 
         $connection = $this->resource->getConnection();
         $select = $connection->select()
             ->from($this->resource->getTableName('inventory_reservation'), [ReservationInterface::RESERVATION_ID])
-            ->where($this->getObjectKey($field) . ' = ?', $group['object_key']);
+            ->where($this->getObjectKey($field) . ' = ?', $group['object_key'])
+            ->where(ReservationInterface::STOCK_ID . ' = ?', (int)$group['stock_id'])
+            ->where(ReservationInterface::SKU . ' = ?', (string)$group['sku'])
+            ->where(ReservationInterface::RESERVATION_ID . ' <= ?', (int)$group['max_reservation_id']);
         $this->whereNullable($select, self::OBJECT_TYPE_KEY, $group['object_type']);
         $this->whereNullable($select, ReservationInterface::SOURCE_CODE, $group['source_code']);
 
-        return array_map('intval', $connection->fetchCol($select));
+        $ids = array_map('intval', $connection->fetchCol($select));
+
+        return count($ids) === $expectedCount ? $ids : [];
     }
 
     /**
