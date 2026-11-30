@@ -59,18 +59,22 @@ class AdaptStockResolverToAdminWebsitePlugin
     ): StockInterface {
         if (SalesChannelInterface::TYPE_WEBSITE === $salesChannel->getType()
             && WebsiteInterface::ADMIN_CODE === $salesChannel->getCode()) {
-            $stockId = $this->defaultStockProviderInterface->getId();
             try {
-                return $this->stockRepository->get($stockId);
-            } catch (NoSuchEntityException $e) {
-                throw new NoSuchEntityException(
-                    __(
-                        'The admin website resolves to stock %1, which no longer exists. '
-                        . 'Assign the admin website to an existing stock.',
-                        $stockId
-                    ),
-                    $e
-                );
+                return $proceed($salesChannel);
+            } catch (NoSuchEntityException) {
+                $stockId = $this->defaultStockProviderInterface->getId();
+                try {
+                    return $this->stockRepository->get($stockId);
+                } catch (NoSuchEntityException $e) {
+                    throw new NoSuchEntityException(
+                        __(
+                            'The admin website resolves to stock %1, which no longer exists. '
+                            . 'Assign the admin website to an existing stock.',
+                            $stockId
+                        ),
+                        $e
+                    );
+                }
             }
         }
         return $proceed($salesChannel);
