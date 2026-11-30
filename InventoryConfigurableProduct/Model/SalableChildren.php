@@ -8,6 +8,8 @@ declare(strict_types=1);
 namespace Magento\InventoryConfigurableProduct\Model;
 
 use Magento\Catalog\Api\Data\ProductInterface;
+use Magento\Framework\DataObject;
+use Magento\Framework\EntityManager\MetadataPool;
 use WeakMap;
 
 /**
@@ -21,10 +23,18 @@ class SalableChildren
     private WeakMap $answers;
 
     /**
-     * @param GetParentIdsWithSalableChildren $getParentIds
+     * @var string|null
      */
-    public function __construct(private readonly GetParentIdsWithSalableChildren $getParentIds)
-    {
+    private ?string $linkField = null;
+
+    /**
+     * @param GetParentIdsWithSalableChildren $getParentIds
+     * @param MetadataPool $metadataPool
+     */
+    public function __construct(
+        private readonly GetParentIdsWithSalableChildren $getParentIds,
+        private readonly MetadataPool $metadataPool
+    ) {
         $this->answers = new WeakMap();
     }
 
@@ -48,7 +58,7 @@ class SalableChildren
         $withChildren = array_flip($this->getParentIds->execute($pending, $storeId));
         foreach ($pending as $parent) {
             $answers = $this->answers[$parent] ?? [];
-            $answers[$storeId] = isset($withChildren[(int)$parent->getId()]);
+            $answers[$storeId] = isset($withChildren[$this->resolveParentLinkId($parent)]);
             $this->answers[$parent] = $answers;
         }
     }
@@ -65,5 +75,26 @@ class SalableChildren
         $this->preload([$parent], $storeId);
 
         return $this->answers[$parent][$storeId];
+    }
+
+    /**
+     * Resolve the link identifier that matches catalog_product_super_link.parent_id.
+     *
+     * @param ProductInterface $parent
+     * @return int
+     */
+    private function resolveParentLinkId(ProductInterface $parent): int
+    {
+        if ($this->linkField === null) {
+            $this->linkField = $this->metadataPool->getMetadata(ProductInterface::class)->getLinkField();
+        }
+        if ($this->linkField !== 'entity_id' && $parent instanceof DataObject) {
+            $linkValue = $parent->getData($this->linkField);
+            if ($linkValue !== null) {
+                return (int)$linkValue;
+            }
+        }
+
+        return (int)$parent->getId();
     }
 }
