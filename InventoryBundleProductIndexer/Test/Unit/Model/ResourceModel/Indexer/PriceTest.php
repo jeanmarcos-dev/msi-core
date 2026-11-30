@@ -110,6 +110,11 @@ class PriceTest extends TestCase
         (new \ReflectionMethod($price, 'calculateBundleOptionPrice'))->invoke($price, $priceTable, []);
     }
 
+    public function testExtendsCoreBundlePriceIndexer(): void
+    {
+        self::assertTrue(is_subclass_of(Price::class, BundlePriceIndexer::class));
+    }
+
     /**
      * Run the method under test, recording what it joined and what it filtered on.
      */
