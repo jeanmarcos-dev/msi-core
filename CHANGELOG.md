@@ -21,56 +21,56 @@ Versions follow [`VERSIONING.md`](VERSIONING.md). Dates are the tag dates.
 
 Hardening and correctness release resolving 21 audited defects across source-level reservations,
 stock indexing, legacy `CatalogInventory` contracts, `InventoryStockVisualizer`, import/export,
-adjustment history, and packaging/CI gates (`#162`–`#182`).
+adjustment history, and packaging/CI gates ([#162](https://github.com/jeanmarcos-dev/msi-core/issues/162)–[#182](https://github.com/jeanmarcos-dev/msi-core/issues/182)).
 
 When upgrading from 1.2.4:
 
 - Run `bin/magento setup:upgrade` to add the `(sku, adjustment_id)` index on
-  `inventory_source_item_adjustment` (`#179`) and run `DropLegacyStockWriteTriggers` (`#175`).
-- Legacy write detection triggers are now **opt-in and off by default** (`#175`). If you still
+  `inventory_source_item_adjustment` ([#179](https://github.com/jeanmarcos-dev/msi-core/issues/179)) and run `DropLegacyStockWriteTriggers` ([#175](https://github.com/jeanmarcos-dev/msi-core/issues/175)).
+- Legacy write detection triggers are now **opt-in and off by default** ([#175](https://github.com/jeanmarcos-dev/msi-core/issues/175)). If you still
   need them in an environment, re-enable them with `bin/magento inventory:legacy-stock:writes --enable`.
 - `ClampCompensationReservationsPlugin` now fails closed (`CouldNotSaveException`) when an order
   balance row stays locked beyond `innodb_lock_wait_timeout`, rather than silently dropping the
-  compensation (`#164`).
-- `SalesEventInterface` gains an optional `source_code` extension attribute (`#163`) used by
+  compensation ([#164](https://github.com/jeanmarcos-dev/msi-core/issues/164)).
+- `SalesEventInterface` gains an optional `source_code` extension attribute ([#163](https://github.com/jeanmarcos-dev/msi-core/issues/163)) used by
   shipments, virtual invoices, and refunds so compensations release the deducted source first.
 - `InventoryStockVisualizer` storefront fragments now emit
   `Cache-Control: public, max-age=0, must-revalidate, s-maxage=<ttl>`, hash per-source keys via
   `SourceKey` instead of exposing raw `source_code` values, and enforce storefront accessibility
-  and `BundleMax` mode checks (`#177`, `#178`).
+  and `BundleMax` mode checks ([#177](https://github.com/jeanmarcos-dev/msi-core/issues/177), [#178](https://github.com/jeanmarcos-dev/msi-core/issues/178)).
 
 ### Source-level reservations, locking, and reconciliation
 
-- **Deferred oversell detection during fulfillment (`#162`, PR `#200`):** Added request-scoped
+- **Deferred oversell detection during fulfillment ([#162](https://github.com/jeanmarcos-dev/msi-core/issues/162), PR [#200](https://github.com/jeanmarcos-dev/msi-core/pull/200)):** Added request-scoped
   `DeferredOversellCheck` (`ResetAfterRequestInterface`) with plugins on
   `SourceDeductionProcessor`, `VirtualSourceDeductionProcessor`, and
   `DeductSourceItemQuantityOnRefund` so oversell detection evaluates after both the physical
   deduction and its compensating reservation complete, eliminating false-positive alerts on
   balanced shipments, virtual invoices, and refunds.
-- **Release deducted source first (`#163`, PR `#193`):** Shipments, virtual invoices, and
+- **Release deducted source first ([#163](https://github.com/jeanmarcos-dev/msi-core/issues/163), PR [#193](https://github.com/jeanmarcos-dev/msi-core/pull/193)):** Shipments, virtual invoices, and
   refunds now attach the deducted `source_code` to the `SalesEventInterface` extension attributes
   so `DistributeCompensationToSources` releases the deducted source's pending balance before
   falling back to remaining allocated sources by priority.
-- **Fail-closed order balance clamping (`#164`, PR `#190`):** `ClampCompensationReservationsPlugin`
+- **Fail-closed order balance clamping ([#164](https://github.com/jeanmarcos-dev/msi-core/issues/164), PR [#190](https://github.com/jeanmarcos-dev/msi-core/pull/190)):** `ClampCompensationReservationsPlugin`
   now locks all groups in a release-bearing batch (including demand rows) and throws
   `CouldNotSaveException` if any balance row stays locked, instead of writing partial batches or
   silently dropping releases.
-- **Clean available-qty cache before oversell check (`#165`, PR `#191`):**
+- **Clean available-qty cache before oversell check ([#165](https://github.com/jeanmarcos-dev/msi-core/issues/165), PR [#191](https://github.com/jeanmarcos-dev/msi-core/pull/191)):**
   `RejectOversellingReservationsPlugin` now invalidates the per-request available-quantity cache
   before evaluating salability so consecutive reservations in the same process see fresh balances.
-- **Safe reservation cleanup grouping (`#166`, PR `#184`):** `CleanupReservations` now groups
+- **Safe reservation cleanup grouping ([#166](https://github.com/jeanmarcos-dev/msi-core/issues/166), PR [#184](https://github.com/jeanmarcos-dev/msi-core/pull/184)):** `CleanupReservations` now groups
   by `(object_key, object_type, stock_id, sku, source_code)` and re-queries full IDs when
   `GROUP_CONCAT` truncates, preventing cross-object deletion and orphaned zero-sum groups.
-- **Case-insensitive SKU and source keys (`#167`, PR `#199`):** Normalized SKU and source-code
+- **Case-insensitive SKU and source keys ([#167](https://github.com/jeanmarcos-dev/msi-core/issues/167), PR [#199](https://github.com/jeanmarcos-dev/msi-core/pull/199)):** Normalized SKU and source-code
   keys with `mb_strtolower(..., 'UTF-8')` across `InventoryLockName`, `OrderBalanceGuard`,
   `ClampCompensationReservationsPlugin`, `RejectOversellingReservationsPlugin`,
   `ValidateSalableQtyOnTransferInventoryPartiallyPlugin`, `DetectSourceItemsOversell`,
   `GetStockItemConfigurationBySku`, and `GetStockItemConfiguration`.
-- **Compensations after disabling `source_reservations` (`#168`, PR `#202`):**
+- **Compensations after disabling `source_reservations` ([#168](https://github.com/jeanmarcos-dev/msi-core/issues/168), PR [#202](https://github.com/jeanmarcos-dev/msi-core/pull/202)):**
   `PlaceReservationsForSalesEventRouter` now routes pure compensation events for orders that still
   carry open source-attributed reservations through `PlaceSourceAwareReservationsForSalesEvent`
   even after `source_reservations/enabled` is switched from `1` to `0`.
-- **Reconciliation, abandoned mark, paired transfer clamp, and shipment source filtering (`#169`, PR `#203`):**
+- **Reconciliation, abandoned mark, paired transfer clamp, and shipment source filtering ([#169](https://github.com/jeanmarcos-dev/msi-core/issues/169), PR [#203](https://github.com/jeanmarcos-dev/msi-core/pull/203)):**
   Allowed positive `reconciliation` and `abandoned_placement` releases through
   `PreventAppendReservationOnNotManageItemsInStockPlugin`; validated `AbandonedPlacementMark`
   against the monotonic high-water mark (`max(MAX(reservation_id), AUTO_INCREMENT - 1)`) and
@@ -81,34 +81,34 @@ When upgrading from 1.2.4:
 
 ### Indexers, caching, and legacy `CatalogInventory` contracts
 
-- **GTID-safe temporary table lifecycle (`#170`, PR `#195`):** `IndexDataFiller` avoids
+- **GTID-safe temporary table lifecycle ([#170](https://github.com/jeanmarcos-dev/msi-core/issues/170), PR [#195](https://github.com/jeanmarcos-dev/msi-core/pull/195)):** `IndexDataFiller` avoids
   temporary table DDL inside active transactions and drops temporary tables in `finally`.
-- **Admin website stock resolution (`#171`, PR `#192`):**
+- **Admin website stock resolution ([#171](https://github.com/jeanmarcos-dev/msi-core/issues/171), PR [#192](https://github.com/jeanmarcos-dev/msi-core/pull/192)):**
   `AdaptStockResolverToAdminWebsitePlugin` preserves admin-website stock resolution without
   breaking default/website lookups.
-- **Bundle price indexer inheritance (`#172`, PR `#189`):** Preserved parent price-indexer
+- **Bundle price indexer inheritance ([#172](https://github.com/jeanmarcos-dev/msi-core/issues/172), PR [#189](https://github.com/jeanmarcos-dev/msi-core/pull/189)):** Preserved parent price-indexer
   inheritance and behavior in `InventoryBundleProductIndexer`.
-- **Missing stock index table guard (`#173`, PR `#186`):** `GetProductSalabilityByStockIds`
+- **Missing stock index table guard ([#173](https://github.com/jeanmarcos-dev/msi-core/issues/173), PR [#186](https://github.com/jeanmarcos-dev/msi-core/pull/186)):** `GetProductSalabilityByStockIds`
   skips stocks whose index table has not been created yet instead of throwing a SQL error.
-- **Legacy `CatalogInventory` contracts (`#174`, PR `#196`):** Preserved `CatalogInventory`
+- **Legacy `CatalogInventory` contracts ([#174](https://github.com/jeanmarcos-dev/msi-core/issues/174), PR [#196](https://github.com/jeanmarcos-dev/msi-core/pull/196)):** Preserved `CatalogInventory`
   contracts across `AdaptGetStockItemPlugin`, `StockRegistryProvider` batch lookup, and
   `RedirectLegacyStockItemJoinPlugin`.
-- **Opt-in legacy write triggers and batched upgrade patches (`#175`, PR `#197`):** Added
+- **Opt-in legacy write triggers and batched upgrade patches ([#175](https://github.com/jeanmarcos-dev/msi-core/issues/175), PR [#197](https://github.com/jeanmarcos-dev/msi-core/pull/197)):** Added
   `DropLegacyStockWriteTriggers` so legacy write triggers are opt-in by default, and batched
   large data/schema upgrade patches (`ReplaceLegacyStockStatusViewWithIndexTable`,
   `MigrateLegacyStockItemConfiguration`) to avoid long table locks.
-- **Configurable salable children metadata link field (`#176`, PR `#187`):**
+- **Configurable salable children metadata link field ([#176](https://github.com/jeanmarcos-dev/msi-core/issues/176), PR [#187](https://github.com/jeanmarcos-dev/msi-core/pull/187)):**
   `InventoryConfigurableProductIndexer` resolves `row_id`/`entity_id` via `MetadataPool` for
   Adobe Commerce staging compatibility.
 
 ### `InventoryStockVisualizer` security, caching, and accuracy
 
-- **Storefront endpoint hardening (`#178`, PR `#194`):** Enforced storefront product
+- **Storefront endpoint hardening ([#178](https://github.com/jeanmarcos-dev/msi-core/issues/178), PR [#194](https://github.com/jeanmarcos-dev/msi-core/pull/194)):** Enforced storefront product
   accessibility (enabled, visible or child of visible parent, website-assigned), replaced raw
   `source_code` keys with opaque hashed keys (`SourceKey`), enforced `composite_bundle_mode = max`
   and prevented exact-stock binary-search oracle probes on `product/bundleMax`, and marked
   requests with invalid `_cv` tokens `no-store`.
-- **Browser caching, unmanaged/backorder salability, and purge completeness (`#177`, PR `#201`):**
+- **Browser caching, unmanaged/backorder salability, and purge completeness ([#177](https://github.com/jeanmarcos-dev/msi-core/issues/177), PR [#201](https://github.com/jeanmarcos-dev/msi-core/pull/201)):**
   Emitted `Cache-Control: public, max-age=0, must-revalidate, s-maxage=<ttl>` in
   `FragmentResponder`; derived `salable` from `IsProductSalableInterface` in `GetStockView`,
   `StockViewSerializer`, and `availability.js`; tracked status-only flips (`1 -> 0` / `0 -> 1`)
@@ -119,15 +119,15 @@ When upgrading from 1.2.4:
 
 ### Adjustments, import/export, admin config, and packaging/CI
 
-- **Bulk transfer and adjustment history (`#179`, PR `#183`):** Fixed bulk transfer adjustment
+- **Bulk transfer and adjustment history ([#179](https://github.com/jeanmarcos-dev/msi-core/issues/179), PR [#183](https://github.com/jeanmarcos-dev/msi-core/pull/183)):** Fixed bulk transfer adjustment
   recording and added `INVENTORY_SOURCE_ITEM_ADJUSTMENT_SKU_ADJUSTMENT_ID` index.
-- **Import/export stock configuration and status preservation (`#180`, PR `#185`):** Preserved
+- **Import/export stock configuration and status preservation ([#180](https://github.com/jeanmarcos-dev/msi-core/issues/180), PR [#185](https://github.com/jeanmarcos-dev/msi-core/pull/185)):** Preserved
   all stock configuration columns, stored source status on partial CSV updates, and explicit
   `qty = 0` values.
-- **Cron validation and atomic low-qty upsert (`#181`, PR `#188`):** Validated cron expressions
+- **Cron validation and atomic low-qty upsert ([#181](https://github.com/jeanmarcos-dev/msi-core/issues/181), PR [#188](https://github.com/jeanmarcos-dev/msi-core/pull/188)):** Validated cron expressions
   on save in `InventoryCatalogAdminUi` and switched low-quantity notification configuration saves
   to atomic upserts.
-- **Packaging and CI gates (`#182`, PR `#198`):** Aligned `composer.json` and `module.xml`
+- **Packaging and CI gates ([#182](https://github.com/jeanmarcos-dev/msi-core/issues/182), PR [#198](https://github.com/jeanmarcos-dev/msi-core/pull/198)):** Aligned `composer.json` and `module.xml`
   dependency declarations and enforced copyright, semver, and release-tag checks in CI.
 
 ---
