@@ -36,9 +36,15 @@ class GetProductSalabilityByStockIds
         $connection = $this->resource->getConnection();
         $salability = [];
         foreach ($stockIds as $stockId) {
+            $stockId = (int)$stockId;
+            $tableName = $this->stockIndexTableNameResolver->execute($stockId);
+            if (!$connection->isTableExists($tableName)) {
+                $salability[$stockId] = [];
+                continue;
+            }
             $select = $connection->select()
                 ->from(
-                    ['stock_index' => $this->stockIndexTableNameResolver->execute((int)$stockId)],
+                    ['stock_index' => $tableName],
                     []
                 )
                 ->join(
@@ -46,7 +52,7 @@ class GetProductSalabilityByStockIds
                     'product.sku = stock_index.' . IndexStructure::SKU,
                     ['product.entity_id', 'stock_index.' . IndexStructure::IS_SALABLE]
                 );
-            $salability[(int)$stockId] = array_map('intval', $connection->fetchPairs($select));
+            $salability[$stockId] = array_map('intval', $connection->fetchPairs($select));
         }
 
         return $salability;
