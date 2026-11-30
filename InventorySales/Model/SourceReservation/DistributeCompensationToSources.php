@@ -33,10 +33,15 @@ class DistributeCompensationToSources
      * @param array<string,float> $qtysBySku positive quantity per SKU to release
      * @param int $stockId
      * @param string $objectIncrementId
+     * @param string|null $preferredSourceCode
      * @return array<string,array<int,array{source_code:string|null,quantity:float}>>
      */
-    public function execute(array $qtysBySku, int $stockId, string $objectIncrementId): array
-    {
+    public function execute(
+        array $qtysBySku,
+        int $stockId,
+        string $objectIncrementId,
+        ?string $preferredSourceCode = null
+    ): array {
         if (empty($qtysBySku)) {
             return [];
         }
@@ -50,7 +55,12 @@ class DistributeCompensationToSources
             $sku = (string)$sku;
             $remaining = (float)$qty;
             $allocations = [];
-            foreach ($this->getOutstandingBySource($pendingBalances[$sku] ?? [], $priorityOrder) as $balance) {
+            $outstanding = $this->getOutstandingBySource(
+                $pendingBalances[$sku] ?? [],
+                $priorityOrder,
+                $preferredSourceCode
+            );
+            foreach ($outstanding as $balance) {
                 if ($remaining <= self::FLOAT_EPSILON) {
                     break;
                 }
@@ -74,10 +84,14 @@ class DistributeCompensationToSources
      *
      * @param array<string,float> $balancesBySource [source_code|''] => SUM(quantity)
      * @param array<string,int> $priorityOrder source_code => priority index
+     * @param string|null $preferredSourceCode
      * @return array<int,array{source_code:string,outstanding:float}>
      */
-    private function getOutstandingBySource(array $balancesBySource, array $priorityOrder): array
-    {
+    private function getOutstandingBySource(
+        array $balancesBySource,
+        array $priorityOrder,
+        ?string $preferredSourceCode = null
+    ): array {
         $outstanding = [];
         foreach ($balancesBySource as $sourceCode => $balance) {
             if ($sourceCode !== '' && $balance < -self::FLOAT_EPSILON) {
@@ -87,7 +101,15 @@ class DistributeCompensationToSources
 
         usort(
             $outstanding,
-            static function (array $left, array $right) use ($priorityOrder): int {
+            static function (array $left, array $right) use ($priorityOrder, $preferredSourceCode): int {
+                if ($preferredSourceCode !== null && $preferredSourceCode !== '') {
+                    $leftPreferred = $left['source_code'] === $preferredSourceCode ? 0 : 1;
+                    $rightPreferred = $right['source_code'] === $preferredSourceCode ? 0 : 1;
+                    if ($leftPreferred !== $rightPreferred) {
+                        return $leftPreferred <=> $rightPreferred;
+                    }
+                }
+
                 $leftPriority = $priorityOrder[$left['source_code']] ?? PHP_INT_MAX;
                 $rightPriority = $priorityOrder[$right['source_code']] ?? PHP_INT_MAX;
 
