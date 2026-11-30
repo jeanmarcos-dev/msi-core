@@ -32,10 +32,6 @@
             <column name="sku"/>
             <column name="adjustment_id"/>
         </index>
-        <index referenceId="INVENTORY_SOURCE_ITEM_ADJUSTMENT_SKU_ADJUSTMENT_ID" indexType="btree">
-            <column name="sku"/>
-            <column name="adjustment_id"/>
-        </index>
         <index referenceId="INVENTORY_SOURCE_ITEM_ADJUSTMENT_STATE_SOURCE_CODE_SKU_ADJUSTMENT_ID" indexType="btree">
             <column name="state"/>
             <column name="source_code"/>
@@ -48,6 +44,10 @@
         <index referenceId="INVENTORY_SOURCE_ITEM_ADJUSTMENT_REFERENCE_TYPE_REFERENCE_ID" indexType="btree">
             <column name="reference_type"/>
             <column name="reference_id"/>
+        </index>
+        <index referenceId="INVENTORY_SOURCE_ITEM_ADJUSTMENT_SKU_ADJUSTMENT_ID" indexType="btree">
+            <column name="sku"/>
+            <column name="adjustment_id"/>
         </index>
     </table>
 </schema>
