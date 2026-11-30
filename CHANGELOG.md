@@ -17,6 +17,121 @@ Versions follow [`VERSIONING.md`](VERSIONING.md). Dates are the tag dates.
 
 ---
 
+# msi-core 1.3.0 — 2026-11-30
+
+Hardening and correctness release resolving 21 audited defects across source-level reservations,
+stock indexing, legacy `CatalogInventory` contracts, `InventoryStockVisualizer`, import/export,
+adjustment history, and packaging/CI gates (`#162`–`#182`).
+
+When upgrading from 1.2.4:
+
+- Run `bin/magento setup:upgrade` to add the `(sku, adjustment_id)` index on
+  `inventory_source_item_adjustment` (`#179`) and run `DropLegacyStockWriteTriggers` (`#175`).
+- Legacy write detection triggers are now **opt-in and off by default** (`#175`). If you still
+  need them in an environment, re-enable them with `bin/magento inventory:legacy-stock:writes --enable`.
+- `ClampCompensationReservationsPlugin` now fails closed (`CouldNotSaveException`) when an order
+  balance row stays locked beyond `innodb_lock_wait_timeout`, rather than silently dropping the
+  compensation (`#164`).
+- `SalesEventInterface` gains an optional `source_code` extension attribute (`#163`) used by
+  shipments, virtual invoices, and refunds so compensations release the deducted source first.
+- `InventoryStockVisualizer` storefront fragments now emit
+  `Cache-Control: public, max-age=0, must-revalidate, s-maxage=<ttl>`, hash per-source keys via
+  `SourceKey` instead of exposing raw `source_code` values, and enforce storefront accessibility
+  and `BundleMax` mode checks (`#177`, `#178`).
+
+### Source-level reservations, locking, and reconciliation
+
+- **Deferred oversell detection during fulfillment (`#162`, PR `#200`):** Added request-scoped
+  `DeferredOversellCheck` (`ResetAfterRequestInterface`) with plugins on
+  `SourceDeductionProcessor`, `VirtualSourceDeductionProcessor`, and
+  `DeductSourceItemQuantityOnRefund` so oversell detection evaluates after both the physical
+  deduction and its compensating reservation complete, eliminating false-positive alerts on
+  balanced shipments, virtual invoices, and refunds.
+- **Release deducted source first (`#163`, PR `#193`):** Shipments, virtual invoices, and
+  refunds now attach the deducted `source_code` to the `SalesEventInterface` extension attributes
+  so `DistributeCompensationToSources` releases the deducted source's pending balance before
+  falling back to remaining allocated sources by priority.
+- **Fail-closed order balance clamping (`#164`, PR `#190`):** `ClampCompensationReservationsPlugin`
+  now locks all groups in a release-bearing batch (including demand rows) and throws
+  `CouldNotSaveException` if any balance row stays locked, instead of writing partial batches or
+  silently dropping releases.
+- **Clean available-qty cache before oversell check (`#165`, PR `#191`):**
+  `RejectOversellingReservationsPlugin` now invalidates the per-request available-quantity cache
+  before evaluating salability so consecutive reservations in the same process see fresh balances.
+- **Safe reservation cleanup grouping (`#166`, PR `#184`):** `CleanupReservations` now groups
+  by `(object_key, object_type, stock_id, sku, source_code)` and re-queries full IDs when
+  `GROUP_CONCAT` truncates, preventing cross-object deletion and orphaned zero-sum groups.
+- **Case-insensitive SKU and source keys (`#167`, PR `#199`):** Normalized SKU and source-code
+  keys with `mb_strtolower(..., 'UTF-8')` across `InventoryLockName`, `OrderBalanceGuard`,
+  `ClampCompensationReservationsPlugin`, `RejectOversellingReservationsPlugin`,
+  `ValidateSalableQtyOnTransferInventoryPartiallyPlugin`, `DetectSourceItemsOversell`,
+  `GetStockItemConfigurationBySku`, and `GetStockItemConfiguration`.
+- **Compensations after disabling `source_reservations` (`#168`, PR `#202`):**
+  `PlaceReservationsForSalesEventRouter` now routes pure compensation events for orders that still
+  carry open source-attributed reservations through `PlaceSourceAwareReservationsForSalesEvent`
+  even after `source_reservations/enabled` is switched from `1` to `0`.
+- **Reconciliation, abandoned mark, paired transfer clamp, and shipment source filtering (`#169`, PR `#203`):**
+  Allowed positive `reconciliation` and `abandoned_placement` releases through
+  `PreventAppendReservationOnNotManageItemsInStockPlugin`; validated `AbandonedPlacementMark`
+  against the monotonic high-water mark (`max(MAX(reservation_id), AUTO_INCREMENT - 1)`) and
+  stopped advancing the mark while backlog exceeds `--limit`; paired `source_transfer` destination
+  placements in `ClampCompensationReservationsPlugin` to the actually released origin quantity;
+  and filtered disabled or under-stocked sources in
+  `PreferAllocatedSourceOnResolveShipmentSourceCodePlugin`.
+
+### Indexers, caching, and legacy `CatalogInventory` contracts
+
+- **GTID-safe temporary table lifecycle (`#170`, PR `#195`):** `IndexDataFiller` avoids
+  temporary table DDL inside active transactions and drops temporary tables in `finally`.
+- **Admin website stock resolution (`#171`, PR `#192`):**
+  `AdaptStockResolverToAdminWebsitePlugin` preserves admin-website stock resolution without
+  breaking default/website lookups.
+- **Bundle price indexer inheritance (`#172`, PR `#189`):** Preserved parent price-indexer
+  inheritance and behavior in `InventoryBundleProductIndexer`.
+- **Missing stock index table guard (`#173`, PR `#186`):** `GetProductSalabilityByStockIds`
+  skips stocks whose index table has not been created yet instead of throwing a SQL error.
+- **Legacy `CatalogInventory` contracts (`#174`, PR `#196`):** Preserved `CatalogInventory`
+  contracts across `AdaptGetStockItemPlugin`, `StockRegistryProvider` batch lookup, and
+  `RedirectLegacyStockItemJoinPlugin`.
+- **Opt-in legacy write triggers and batched upgrade patches (`#175`, PR `#197`):** Added
+  `DropLegacyStockWriteTriggers` so legacy write triggers are opt-in by default, and batched
+  large data/schema upgrade patches (`ReplaceLegacyStockStatusViewWithIndexTable`,
+  `MigrateLegacyStockItemConfiguration`) to avoid long table locks.
+- **Configurable salable children metadata link field (`#176`, PR `#187`):**
+  `InventoryConfigurableProductIndexer` resolves `row_id`/`entity_id` via `MetadataPool` for
+  Adobe Commerce staging compatibility.
+
+### `InventoryStockVisualizer` security, caching, and accuracy
+
+- **Storefront endpoint hardening (`#178`, PR `#194`):** Enforced storefront product
+  accessibility (enabled, visible or child of visible parent, website-assigned), replaced raw
+  `source_code` keys with opaque hashed keys (`SourceKey`), enforced `composite_bundle_mode = max`
+  and prevented exact-stock binary-search oracle probes on `product/bundleMax`, and marked
+  requests with invalid `_cv` tokens `no-store`.
+- **Browser caching, unmanaged/backorder salability, and purge completeness (`#177`, PR `#201`):**
+  Emitted `Cache-Control: public, max-age=0, must-revalidate, s-maxage=<ttl>` in
+  `FragmentResponder`; derived `salable` from `IsProductSalableInterface` in `GetStockView`,
+  `StockViewSerializer`, and `availability.js`; tracked status-only flips (`1 -> 0` / `0 -> 1`)
+  in `SnapshotSourceItemQty` and `SourceItemDeltaBuilder`; replaced mutable snapshot stacks with
+  stateless `aroundExecute` plugins; hooked `BulkInventoryTransfer`, `TransferInventoryPartially`,
+  `BulkSourceUnassign`, and `DecrementQtyForMultipleSourceItem` into cache purging; and persisted
+  the `DispatchPurge` coalescing guard before publishing to the queue.
+
+### Adjustments, import/export, admin config, and packaging/CI
+
+- **Bulk transfer and adjustment history (`#179`, PR `#183`):** Fixed bulk transfer adjustment
+  recording and added `INVENTORY_SOURCE_ITEM_ADJUSTMENT_SKU_ADJUSTMENT_ID` index.
+- **Import/export stock configuration and status preservation (`#180`, PR `#185`):** Preserved
+  all stock configuration columns, stored source status on partial CSV updates, and explicit
+  `qty = 0` values.
+- **Cron validation and atomic low-qty upsert (`#181`, PR `#188`):** Validated cron expressions
+  on save in `InventoryCatalogAdminUi` and switched low-quantity notification configuration saves
+  to atomic upserts.
+- **Packaging and CI gates (`#182`, PR `#198`):** Aligned `composer.json` and `module.xml`
+  dependency declarations and enforced copyright, semver, and release-tag checks in CI.
+
+---
+
 # msi-core 1.2.4 — 2026-11-29
 
 The main fixes, five taken or adapted from upstream plus a follow-up in the stock indexer:
