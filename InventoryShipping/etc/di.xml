@@ -24,6 +24,12 @@
     <type name="Magento\InventoryShipping\Model\ResolveShipmentSourceCode">
         <plugin name="prefer_allocated_source_on_resolve_shipment_source_code" type="Magento\InventoryShipping\Plugin\PreferAllocatedSourceOnResolveShipmentSourceCodePlugin"/>
     </type>
+    <type name="Magento\InventoryShipping\Observer\SourceDeductionProcessor">
+        <plugin name="defer_oversell_check_on_shipment_deduction" type="Magento\InventoryShipping\Plugin\Observer\DeferOversellCheckOnFulfillmentObserverPlugin"/>
+    </type>
+    <type name="Magento\InventoryShipping\Observer\VirtualSourceDeductionProcessor">
+        <plugin name="defer_oversell_check_on_virtual_invoice_deduction" type="Magento\InventoryShipping\Plugin\Observer\DeferOversellCheckOnFulfillmentObserverPlugin"/>
+    </type>
     <type name="Magento\InventoryApi\Model\SourceValidatorChain">
         <arguments>
             <argument name="validators" xsi:type="array">

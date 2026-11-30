@@ -9,6 +9,7 @@ namespace Magento\InventorySales\Plugin\Inventory;
 
 use Magento\Inventory\Model\SourceItem\Command\DecrementSourceItemQty;
 use Magento\InventoryApi\Api\Data\SourceItemInterface;
+use Magento\InventorySales\Model\SourceReservation\DeferredOversellCheck;
 use Magento\InventorySales\Model\SourceReservation\DetectSourceItemsOversell;
 
 /**
@@ -20,9 +21,11 @@ class DetectOversellOnDecrementSourceItemQtyPlugin
 {
     /**
      * @param DetectSourceItemsOversell $detectSourceItemsOversell
+     * @param DeferredOversellCheck $deferredOversellCheck
      */
     public function __construct(
-        private readonly DetectSourceItemsOversell $detectSourceItemsOversell
+        private readonly DetectSourceItemsOversell $detectSourceItemsOversell,
+        private readonly DeferredOversellCheck $deferredOversellCheck
     ) {
     }
 
@@ -44,7 +47,11 @@ class DetectOversellOnDecrementSourceItemQtyPlugin
                 $pairs[] = ['source_code' => $sourceItem->getSourceCode(), 'sku' => $sourceItem->getSku()];
             }
         }
-        $this->detectSourceItemsOversell->execute($pairs);
+        if ($this->deferredOversellCheck->isDeferred()) {
+            $this->deferredOversellCheck->collect($pairs);
+        } else {
+            $this->detectSourceItemsOversell->execute($pairs);
+        }
 
         return $result;
     }
