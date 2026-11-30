@@ -79,9 +79,16 @@ class DetectSourceItemsOversell
             if ($source === '' || $sku === '') {
                 continue;
             }
+            $sourceKey = mb_strtolower($source, 'UTF-8');
+            $skuKey = mb_strtolower($sku, 'UTF-8');
             $skus[$sku] = true;
             $sources[$source] = true;
-            $wanted[$source . '|' . $sku] = ['source_code' => $source, 'sku' => $sku];
+            $wanted[$sourceKey . '|' . $skuKey] ??= [
+                'source_code' => $source,
+                'sku' => $sku,
+                'source_key' => $sourceKey,
+                'sku_key' => $skuKey,
+            ];
         }
         if (empty($wanted)) {
             return [];
@@ -89,20 +96,18 @@ class DetectSourceItemsOversell
 
         $skus = array_keys($skus);
         $sources = array_keys($sources);
-        $reservations = $this->getReservationsQuantity->execute($skus, $sources);
-        $physical = $this->getSourceItemQuantity->execute($skus, $sources);
+        $reservations = $this->normalizeMatrix($this->getReservationsQuantity->execute($skus, $sources));
+        $physical = $this->normalizeMatrix($this->getSourceItemQuantity->execute($skus, $sources));
 
         $oversold = [];
         foreach ($wanted as $entry) {
-            $source = $entry['source_code'];
-            $sku = $entry['sku'];
-            $reserved = $reservations[$source][$sku] ?? 0.0;
-            $inStock = $physical[$source][$sku] ?? 0.0;
+            $reserved = $reservations[$entry['source_key']][$entry['sku_key']] ?? 0.0;
+            $inStock = $physical[$entry['source_key']][$entry['sku_key']] ?? 0.0;
             $delta = $inStock + $reserved;
             if ($delta < -self::EPSILON) {
                 $oversold[] = [
-                    'source_code' => $source,
-                    'sku' => $sku,
+                    'source_code' => $entry['source_code'],
+                    'sku' => $entry['sku'],
                     'physical' => $inStock,
                     'reserved' => $reserved,
                     'delta' => $delta,
@@ -115,5 +120,25 @@ class DetectSourceItemsOversell
         }
 
         return $oversold;
+    }
+
+    /**
+     * Re-index a [source][sku] => qty matrix by lowercase source and SKU keys.
+     *
+     * @param array $matrix
+     * @return array
+     */
+    private function normalizeMatrix(array $matrix): array
+    {
+        $normalized = [];
+        foreach ($matrix as $source => $bySku) {
+            $sourceKey = mb_strtolower((string)$source, 'UTF-8');
+            foreach ($bySku as $sku => $qty) {
+                $skuKey = mb_strtolower((string)$sku, 'UTF-8');
+                $normalized[$sourceKey][$skuKey] = ($normalized[$sourceKey][$skuKey] ?? 0.0) + (float)$qty;
+            }
+        }
+
+        return $normalized;
     }
 }

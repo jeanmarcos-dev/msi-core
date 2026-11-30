@@ -67,7 +67,16 @@ class GetStockItemConfigurationBySku
         }
 
         $stockItems = $this->getStockItemsConfiguration->execute([$sku]);
+        if (isset($stockItems[$sku])) {
+            return $stockItems[$sku];
+        }
+        $normalizedSku = mb_strtolower($sku, 'UTF-8');
+        foreach ($stockItems as $storedSku => $stockItem) {
+            if (mb_strtolower((string)$storedSku, 'UTF-8') === $normalizedSku) {
+                return $stockItem;
+            }
+        }
 
-        return $stockItems[$sku] ?? $this->stockItemFactory->create();
+        return $this->stockItemFactory->create();
     }
 }

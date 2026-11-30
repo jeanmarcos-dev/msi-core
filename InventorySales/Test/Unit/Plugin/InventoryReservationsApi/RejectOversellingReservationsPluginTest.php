@@ -134,6 +134,19 @@ class RejectOversellingReservationsPluginTest extends TestCase
         self::assertSame([5.0], $this->requestedQties);
     }
 
+    public function testAggregatesDemandCaseInsensitivelyAcrossSkuVariants(): void
+    {
+        $this->cache->expects(self::once())->method('clean')->with(['SKU-1', 'sku-1'], self::STOCK_ID);
+        $this->givenSalability(['SKU-1' => true]);
+
+        $this->invokePlugin([
+            $this->reservation(-3.0, 'SKU-1'),
+            $this->reservation(-2.0, 'sku-1'),
+        ]);
+
+        self::assertSame([5.0], $this->requestedQties);
+    }
+
     public function testIgnoresABatchThatMovesReservationsBetweenSources(): void
     {
         $this->areProductsSalableForRequestedQty->expects(self::never())->method('execute');

@@ -53,29 +53,50 @@ class RejectOversellingReservationsPlugin
      */
     public function aroundExecute(AppendReservationsInterface $subject, callable $proceed, array $reservations)
     {
-        $netByStock = [];
-        foreach ($reservations as $reservation) {
-            if ($this->isManualCompensation($reservation)) {
-                continue;
-            }
-            $stockId = $reservation->getStockId();
-            $sku = $reservation->getSku();
-            $netByStock[$stockId][$sku] = ($netByStock[$stockId][$sku] ?? 0.0) + $reservation->getQuantity();
-        }
+        [$netByStock, $skuVariants] = $this->aggregateNetDemand($reservations);
 
         foreach ($netByStock as $stockId => $netBySku) {
             $demandBySku = [];
-            foreach ($netBySku as $sku => $net) {
+            $cacheSkus = [];
+            foreach ($netBySku as $skuKey => $net) {
                 if ($net < -self::EPSILON) {
-                    $demandBySku[$sku] = -$net;
+                    $variants = $skuVariants[$stockId][$skuKey];
+                    $demandBySku[$variants[0]] = -$net;
+                    array_push($cacheSkus, ...$variants);
                 }
             }
             if ($demandBySku) {
-                $this->assertSalable((int)$stockId, $demandBySku);
+                $this->assertSalable((int)$stockId, $demandBySku, $cacheSkus);
             }
         }
 
         return $proceed($reservations);
+    }
+
+    /**
+     * Aggregate net reservation quantities by stock and case-insensitive SKU while tracking raw SKU variants.
+     *
+     * @param ReservationInterface[] $reservations
+     * @return array{0: array<int, array<string, float>>, 1: array<int, array<string, string[]>>}
+     */
+    private function aggregateNetDemand(array $reservations): array
+    {
+        $netByStock = [];
+        $skuVariants = [];
+        foreach ($reservations as $reservation) {
+            if ($this->isManualCompensation($reservation)) {
+                continue;
+            }
+            $stockId = (int)$reservation->getStockId();
+            $sku = $reservation->getSku();
+            $skuKey = mb_strtolower($sku, 'UTF-8');
+            if (!isset($skuVariants[$stockId][$skuKey]) || !in_array($sku, $skuVariants[$stockId][$skuKey], true)) {
+                $skuVariants[$stockId][$skuKey][] = $sku;
+            }
+            $netByStock[$stockId][$skuKey] = ($netByStock[$stockId][$skuKey] ?? 0.0) + $reservation->getQuantity();
+        }
+
+        return [$netByStock, $skuVariants];
     }
 
     /**
@@ -104,13 +125,13 @@ class RejectOversellingReservationsPlugin
      *
      * @param int $stockId
      * @param array<string,float> $demandBySku
+     * @param string[] $cacheSkus
      * @return void
      * @throws CouldNotSaveException
      */
-    private function assertSalable(int $stockId, array $demandBySku): void
+    private function assertSalable(int $stockId, array $demandBySku, array $cacheSkus): void
     {
-        $skus = array_map('strval', array_keys($demandBySku));
-        $this->cache->clean($skus, $stockId);
+        $this->cache->clean($cacheSkus, $stockId);
 
         $requests = [];
         foreach ($demandBySku as $sku => $qty) {

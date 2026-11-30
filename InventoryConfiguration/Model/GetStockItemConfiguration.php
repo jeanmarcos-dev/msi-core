@@ -99,7 +99,17 @@ class GetStockItemConfiguration implements GetStockItemConfigurationInterface
         if (!$nonBackorderableTypes) {
             return true;
         }
-        $type = $this->getProductTypesBySkus->execute([$sku])[$sku] ?? null;
+        $types = $this->getProductTypesBySkus->execute([$sku]);
+        $type = $types[$sku] ?? null;
+        if ($type === null) {
+            $normalizedSku = mb_strtolower($sku, 'UTF-8');
+            foreach ($types as $storedSku => $storedType) {
+                if (mb_strtolower((string)$storedSku, 'UTF-8') === $normalizedSku) {
+                    $type = $storedType;
+                    break;
+                }
+            }
+        }
 
         return !in_array($type, $nonBackorderableTypes, true);
     }
