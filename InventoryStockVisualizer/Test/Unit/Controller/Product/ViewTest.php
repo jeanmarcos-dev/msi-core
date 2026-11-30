@@ -226,7 +226,8 @@ class ViewTest extends TestCase
             $this->headers['X-Magento-Tags']
         );
         $this->assertStringContainsString('public', $this->headers['Cache-Control']);
-        $this->assertStringContainsString('max-age=120', $this->headers['Cache-Control']);
+        $this->assertStringContainsString('max-age=0, must-revalidate', $this->headers['Cache-Control']);
+        $this->assertStringContainsString('s-maxage=120', $this->headers['Cache-Control']);
     }
 
     public function testInvalidConfigVersionReturnsUncacheable(): void

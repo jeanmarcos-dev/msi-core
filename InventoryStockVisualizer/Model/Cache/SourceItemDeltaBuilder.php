@@ -64,7 +64,9 @@ class SourceItemDeltaBuilder
             if ($sku === '' || $source === '') {
                 continue;
             }
-            $new = $removed ? 0.0 : (float) $item->getQuantity();
+            $status = $item->getStatus();
+            $outOfStock = $status !== null && (int) $status === SourceItemInterface::STATUS_OUT_OF_STOCK;
+            $new = ($removed || $outOfStock) ? 0.0 : (float) $item->getQuantity();
             $delta = $new - ($snapshot[$sku . '|' . $source] ?? 0.0);
             if ($delta === 0.0) {
                 continue;

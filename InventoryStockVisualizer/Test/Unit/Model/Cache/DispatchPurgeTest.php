@@ -99,14 +99,36 @@ class DispatchPurgeTest extends TestCase
      */
     public function testScheduledIndexingPublishesAndGuards(): void
     {
+        $order = [];
         $this->indexerRegistry->method('get')->willReturn($this->indexer(true));
         $this->cache->method('load')->willReturn(false);
         $this->purgeBySkus->expects($this->never())->method('execute');
-        $this->publisher->expects($this->once())->method('publish')
-            ->with(DispatchPurge::TOPIC, 'SKU-1');
         $this->cache->expects($this->once())->method('save')
-            ->with('1', DispatchPurge::GUARD_PREFIX . 'SKU-1', $this->callback('is_array'), $this->greaterThan(0));
+            ->with('1', DispatchPurge::GUARD_PREFIX . 'SKU-1', $this->callback('is_array'), $this->greaterThan(0))
+            ->willReturnCallback(static function () use (&$order): bool {
+                $order[] = 'save';
+                return true;
+            });
+        $this->publisher->expects($this->once())->method('publish')
+            ->with(DispatchPurge::TOPIC, 'SKU-1')
+            ->willReturnCallback(static function () use (&$order): void {
+                $order[] = 'publish';
+            });
 
+        $this->model->execute(['SKU-1']);
+
+        $this->assertSame(['save', 'publish'], $order);
+    }
+
+    public function testRemovesGuardWhenPublishThrows(): void
+    {
+        $this->indexerRegistry->method('get')->willReturn($this->indexer(true));
+        $this->cache->method('load')->willReturn(false);
+        $this->cache->expects($this->once())->method('save');
+        $this->cache->expects($this->once())->method('remove')->with(DispatchPurge::GUARD_PREFIX . 'SKU-1');
+        $this->publisher->method('publish')->willThrowException(new \RuntimeException('broker down'));
+
+        $this->expectException(\RuntimeException::class);
         $this->model->execute(['SKU-1']);
     }
 

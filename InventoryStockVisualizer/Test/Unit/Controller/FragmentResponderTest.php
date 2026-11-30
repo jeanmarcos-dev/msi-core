@@ -46,7 +46,7 @@ class FragmentResponderTest extends TestCase
     {
         $this->responder(true)->cacheable($this->jsonResult(), [7], ['qty' => 1.0]);
 
-        $this->assertSame('public, max-age=120, s-maxage=120', $this->headers['Cache-Control']);
+        $this->assertSame('public, max-age=0, must-revalidate, s-maxage=120', $this->headers['Cache-Control']);
     }
 
     public function testAFragmentIsNotStoredWhileThePageCacheIsOff(): void

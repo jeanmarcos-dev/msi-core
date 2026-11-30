@@ -95,18 +95,35 @@ class SourceItemDeltaBuilderTest extends TestCase
         $this->assertEquals($expected, $deltas);
     }
 
+    public function testStatusFlipToOutOfStockProducesDeltaWithUnchangedQty(): void
+    {
+        $this->resolveStockIds->method('execute')->with(['slr_a'])->willReturn(['slr_a' => [10]]);
+
+        $deltas = $this->model->build(
+            [$this->sourceItem('SKU-1', 'slr_a', 10.0, SourceItemInterface::STATUS_OUT_OF_STOCK)],
+            ['SKU-1|slr_a' => 10.0]
+        );
+
+        $expected = [10 => ['SKU-1' => ['total' => -10.0, 'bySource' => ['slr_a' => -10.0]]]];
+        $this->assertEquals($expected, $deltas);
+    }
+
     /**
      * @param string $sku
      * @param string $sourceCode
      * @param float $qty
+     * @param int|null $status
      * @return SourceItemInterface|MockObject
      */
-    private function sourceItem(string $sku, string $sourceCode, float $qty)
+    private function sourceItem(string $sku, string $sourceCode, float $qty, ?int $status = null)
     {
         $item = $this->createMock(SourceItemInterface::class);
         $item->method('getSku')->willReturn($sku);
         $item->method('getSourceCode')->willReturn($sourceCode);
         $item->method('getQuantity')->willReturn($qty);
+        if ($status !== null) {
+            $item->method('getStatus')->willReturn($status);
+        }
 
         return $item;
     }

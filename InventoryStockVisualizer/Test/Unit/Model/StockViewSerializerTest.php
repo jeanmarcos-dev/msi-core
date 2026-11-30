@@ -265,4 +265,27 @@ class StockViewSerializerTest extends TestCase
     {
         return new DisplayConfig($displayType, Config::LEVEL_BASIS_QUANTITY, 10.0, 3.0, null);
     }
+
+    public function testUnmanagedZeroQtyItemReportsSalableAndHighLevel(): void
+    {
+        $this->config->method('getScope')->willReturn(Config::SCOPE_AGGREGATE);
+        $displayConfig = $this->displayConfig(Config::DISPLAY_TYPE_LEVEL);
+        $this->resolveDisplayConfig->method('forSku')->willReturn($displayConfig);
+        $this->levelResolver->method('resolve')->with(0.0, $displayConfig)->willReturn('out');
+
+        $payload = $this->serializer()->serialize(new StockView('SKU-UNM', 2, 0.0, true, [], true));
+
+        $this->assertSame(['level' => 'high', 'salable' => true], $payload);
+    }
+
+    public function testUnmanagedZeroQtyItemIncludesSalableTrueInQuantityMode(): void
+    {
+        $this->config->method('getScope')->willReturn(Config::SCOPE_AGGREGATE);
+        $this->resolveDisplayConfig->method('forSku')
+            ->willReturn($this->displayConfig(Config::DISPLAY_TYPE_QUANTITY));
+
+        $payload = $this->serializer()->serialize(new StockView('SKU-UNM', 2, 0.0, true, [], true));
+
+        $this->assertSame(['qty' => 0.0, 'salable' => true], $payload);
+    }
 }

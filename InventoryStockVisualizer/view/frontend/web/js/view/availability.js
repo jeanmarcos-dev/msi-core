@@ -187,11 +187,11 @@ define([
                 return;
             }
 
-            salable = data.qty > 0;
+            salable = typeof data.salable === 'boolean' ? data.salable : data.qty > 0;
 
             this.statusLevel(salable ? 'high' : 'out');
             this.statusWord(salable ? $t('In stock') : $t('Out of stock'));
-            this.count(salable ? this._formatQty(data.qty) : '');
+            this.count(data.qty > 0 ? this._formatQty(data.qty) : '');
 
             if (this.perSource) {
                 this._fillSources(this.sourceRows(), data.sources || {});
@@ -293,11 +293,11 @@ define([
                 return;
             }
 
-            salable = data.qty > 0;
+            salable = typeof data.salable === 'boolean' ? data.salable : data.qty > 0;
 
             this.statusLevel(salable ? 'high' : 'out');
             this.statusWord(salable ? $t('In stock') : $t('Out of stock'));
-            this.count(salable ? this._formatQty(data.qty) : '');
+            this.count(data.qty > 0 ? this._formatQty(data.qty) : '');
             this.variantRows(this._buildVariantRows(salable ? data.sources || {} : {}));
         },
 

@@ -99,7 +99,7 @@ class FragmentResponder
         }
 
         $result->setHeader('X-Magento-Tags', implode(',', $tags), true);
-        $result->setHeader('Cache-Control', 'public, max-age=' . $ttl . ', s-maxage=' . $ttl, true);
+        $result->setHeader('Cache-Control', 'public, max-age=0, must-revalidate, s-maxage=' . $ttl, true);
         $result->setHeader('Pragma', 'cache', true);
 
         return $result->setData(['data' => $data]);

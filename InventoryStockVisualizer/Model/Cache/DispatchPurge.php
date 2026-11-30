@@ -99,7 +99,12 @@ class DispatchPurge
         if ($this->cache->load($key)) {
             return;
         }
-        $this->publisher->publish(self::TOPIC, $sku);
         $this->cache->save('1', $key, [CacheTag::CACHE_TAG], self::GUARD_TTL);
+        try {
+            $this->publisher->publish(self::TOPIC, $sku);
+        } catch (\Throwable $e) {
+            $this->cache->remove($key);
+            throw $e;
+        }
     }
 }

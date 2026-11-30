@@ -16,21 +16,10 @@ use Magento\InventoryStockVisualizer\Model\Cache\SourceItemDeltaBuilder;
 use Psr\Log\LoggerInterface;
 
 /**
- * Purge the visualizer fragment for every SKU whose source quantity changed on save.
- *
- * This is the supply seam: it covers all stock writes that funnel through the save service (admin
- * grid, CSV import, REST) and reacts to plain quantity changes that never flip salability, which the
- * index-driven salability processor misses. The old quantity is snapshotted before the write so the
- * after-plugin can compute the exact per-source delta and let the shared decider judge the level
- * change. Purging is best-effort: a failure must never break the stock write.
+ * Purge the visualizer fragment for every SKU whose source quantity or status changed on save.
  */
 class PurgeOnSourceItemsSave
 {
-    /**
-     * @var array<int, array<string, float>>
-     */
-    private array $snapshots = [];
-
     /**
      * @param GetEnabledStoreIds $getEnabledStoreIds
      * @param SnapshotSourceItemQty $snapshotSourceItemQty
@@ -50,18 +39,21 @@ class PurgeOnSourceItemsSave
     }
 
     /**
-     * Snapshot the current per-source quantity before the write.
+     * Snapshot before saving and purge affected fragments after the save succeeds.
      *
      * @param SourceItemsSaveInterface $subject
+     * @param callable $proceed
      * @param \Magento\InventoryApi\Api\Data\SourceItemInterface[] $sourceItems
-     * @return void
+     * @return mixed
      * @SuppressWarnings(PHPMD.UnusedFormalParameter)
      */
-    public function beforeExecute(SourceItemsSaveInterface $subject, array $sourceItems)
+    public function aroundExecute(SourceItemsSaveInterface $subject, callable $proceed, array $sourceItems)
     {
+        $enabled = false;
         $snapshot = [];
         try {
-            if ($this->getEnabledStoreIds->execute() !== []) {
+            $enabled = $this->getEnabledStoreIds->execute() !== [];
+            if ($enabled) {
                 $snapshot = $this->snapshotSourceItemQty->execute($sourceItems);
             }
         } catch (\Throwable $e) {
@@ -70,33 +62,21 @@ class PurgeOnSourceItemsSave
                 ['exception' => $e]
             );
         }
-        $this->snapshots[] = $snapshot;
-    }
 
-    /**
-     * Purge the fragment for every SKU whose source quantity moved the displayed value.
-     *
-     * @param SourceItemsSaveInterface $subject
-     * @param mixed $result
-     * @param \Magento\InventoryApi\Api\Data\SourceItemInterface[] $sourceItems
-     * @return mixed
-     * @SuppressWarnings(PHPMD.UnusedFormalParameter)
-     */
-    public function afterExecute(SourceItemsSaveInterface $subject, $result, array $sourceItems)
-    {
-        $snapshot = array_pop($this->snapshots) ?? [];
-        try {
-            if ($this->getEnabledStoreIds->execute() !== []) {
+        $result = $proceed($sourceItems);
+
+        if ($enabled) {
+            try {
                 $deltas = $this->sourceItemDeltaBuilder->build($sourceItems, $snapshot);
                 if ($deltas) {
                     $this->dispatchPurge->execute($this->resolveSkusToPurge->execute($deltas));
                 }
+            } catch (\Throwable $e) {
+                $this->logger->error(
+                    'Stock visualizer cache purge failed: ' . $e->getMessage(),
+                    ['exception' => $e]
+                );
             }
-        } catch (\Throwable $e) {
-            $this->logger->error(
-                'Stock visualizer cache purge failed: ' . $e->getMessage(),
-                ['exception' => $e]
-            );
         }
 
         return $result;
