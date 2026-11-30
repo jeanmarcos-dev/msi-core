@@ -62,6 +62,15 @@ class GetStockItemConfigurationBySkuTest extends TestCase
         self::assertSame($stockItem, $this->model->execute('SKU-1'));
     }
 
+    public function testStoredConfigurationMatchesSkuCaseInsensitively(): void
+    {
+        $stockItem = $this->createMock(StockItemInterface::class);
+        $this->getStockItemsConfigurationMock->method('execute')->with(['sku-1'])
+            ->willReturn(['SKU-1' => $stockItem]);
+
+        self::assertSame($stockItem, $this->model->execute('sku-1'));
+    }
+
     public function testAnEmptyEntityIsReturnedWhenTheSkuHasNoStoredRow(): void
     {
         $stockItem = $this->createMock(StockItemInterface::class);

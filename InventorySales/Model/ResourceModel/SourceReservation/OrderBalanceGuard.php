@@ -153,8 +153,8 @@ class OrderBalanceGuard
         return json_encode([
             (string)$group['object_increment_id'],
             (int)$group['stock_id'],
-            (string)$group['sku'],
-            (string)$group['source_code'],
+            mb_strtolower((string)$group['sku'], 'UTF-8'),
+            mb_strtolower((string)$group['source_code'], 'UTF-8'),
         ]);
     }
 

@@ -55,13 +55,67 @@ class ValidateSalableQtyOnTransferInventoryPartiallyPlugin
         $sku = $transfer->getSku();
         $sourceItemData = $this->getSourceItemData->execute([$sku], [$originSourceCode]);
         $reservations = $this->getReservationsQuantity->execute([$sku], [$originSourceCode]);
-        $quantity = $sourceItemData[$originSourceCode][$sku]['quantity'] ?? 0.0;
-        $reserved = $reservations[$originSourceCode][$sku] ?? 0.0;
+        $quantity = $this->extractQuantity($sourceItemData, $originSourceCode, $sku);
+        $reserved = $this->extractReserved($reservations, $originSourceCode, $sku);
 
         if ($quantity + $reserved < $transfer->getQty()) {
             throw new ValidationException(
                 __('Requested transfer amount for sku %sku is not available', ['sku' => $sku])
             );
         }
+    }
+
+    /**
+     * Sum physical quantity matching the source code and SKU case-insensitively.
+     *
+     * @param array $sourceItemData
+     * @param string $originSourceCode
+     * @param string $sku
+     * @return float
+     */
+    private function extractQuantity(array $sourceItemData, string $originSourceCode, string $sku): float
+    {
+        $targetSource = mb_strtolower($originSourceCode, 'UTF-8');
+        $targetSku = mb_strtolower($sku, 'UTF-8');
+        $quantity = 0.0;
+        foreach ($sourceItemData as $sourceCode => $bySku) {
+            if (mb_strtolower((string)$sourceCode, 'UTF-8') !== $targetSource) {
+                continue;
+            }
+            foreach ($bySku as $itemSku => $data) {
+                if (mb_strtolower((string)$itemSku, 'UTF-8') === $targetSku) {
+                    $quantity += (float)($data['quantity'] ?? 0.0);
+                }
+            }
+        }
+
+        return $quantity;
+    }
+
+    /**
+     * Sum reserved quantity matching the source code and SKU case-insensitively.
+     *
+     * @param array $reservations
+     * @param string $originSourceCode
+     * @param string $sku
+     * @return float
+     */
+    private function extractReserved(array $reservations, string $originSourceCode, string $sku): float
+    {
+        $targetSource = mb_strtolower($originSourceCode, 'UTF-8');
+        $targetSku = mb_strtolower($sku, 'UTF-8');
+        $reserved = 0.0;
+        foreach ($reservations as $sourceCode => $bySku) {
+            if (mb_strtolower((string)$sourceCode, 'UTF-8') !== $targetSource) {
+                continue;
+            }
+            foreach ($bySku as $itemSku => $qty) {
+                if (mb_strtolower((string)$itemSku, 'UTF-8') === $targetSku) {
+                    $reserved += (float)$qty;
+                }
+            }
+        }
+
+        return $reserved;
     }
 }

@@ -90,6 +90,22 @@ class ValidateSalableQtyOnTransferInventoryPartiallyPluginTest extends TestCase
         $this->transfer(3.0);
     }
 
+    public function testMatchesOriginStockAndReservationsCaseInsensitively(): void
+    {
+        $this->config->method('isEnabled')->willReturn(true);
+        $this->getSourceItemData->method('execute')->with(['sku-1'], ['SLR_A'])
+            ->willReturn(['slr_a' => ['SKU-1' => ['quantity' => 5.0, 'status' => 1]]]);
+        $this->getReservationsQuantity->method('execute')->with(['sku-1'], ['SLR_A'])
+            ->willReturn(['slr_a' => ['SKU-1' => -3.0]]);
+
+        $this->expectException(ValidationException::class);
+
+        $item = $this->createMock(PartialInventoryTransferItemInterface::class);
+        $item->method('getSku')->willReturn('sku-1');
+        $item->method('getQty')->willReturn(3.0);
+        $this->plugin->beforeExecute($this->createMock(TransferInventoryPartially::class), $item, 'SLR_A', 'slr_b');
+    }
+
     private function givenOrigin(float $quantity, float $reserved): void
     {
         $this->config->method('isEnabled')->willReturn(true);

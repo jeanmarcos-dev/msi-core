@@ -207,6 +207,19 @@ class ClampCompensationReservationsPluginTest extends TestCase
         self::assertCount(1, $this->appended);
     }
 
+    public function testMatchesLedgerAndGroupKeysCaseInsensitively(): void
+    {
+        $this->givenBalance(['SKU-1' => ['SLR_A' => -5.0]]);
+        $this->reservationBuilder->expects(self::once())->method('setQuantity')->with(2.0)->willReturnSelf();
+
+        $this->invokePlugin([
+            $this->reservation(3.0, 'sku-1', 'slr_a'),
+            $this->reservation(4.0, 'SKU-1', 'SLR_A'),
+        ]);
+
+        self::assertCount(2, $this->appended);
+    }
+
     public function testLocksEveryReleasedGroup(): void
     {
         $this->givenBalance(['sku-1' => ['source-a' => -5.0, '' => -1.0]]);

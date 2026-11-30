@@ -136,7 +136,34 @@ class ClampCompensationReservationsPlugin
             $group['stock_id']
         );
 
-        return (float)($ledger[$group['sku']][$group['source_code']] ?? 0.0);
+        return $this->sumLedgerBalance($ledger, (string)$group['sku'], (string)$group['source_code']);
+    }
+
+    /**
+     * Sum ledger entries matching the target SKU and source code case-insensitively.
+     *
+     * @param array $ledger
+     * @param string $targetSku
+     * @param string $targetSource
+     * @return float
+     */
+    private function sumLedgerBalance(array $ledger, string $targetSku, string $targetSource): float
+    {
+        $normalizedSku = mb_strtolower($targetSku, 'UTF-8');
+        $normalizedSource = mb_strtolower($targetSource, 'UTF-8');
+        $balance = 0.0;
+        foreach ($ledger as $sku => $bySource) {
+            if (mb_strtolower((string)$sku, 'UTF-8') !== $normalizedSku) {
+                continue;
+            }
+            foreach ($bySource as $sourceCode => $quantity) {
+                if (mb_strtolower((string)$sourceCode, 'UTF-8') === $normalizedSource) {
+                    $balance += (float)$quantity;
+                }
+            }
+        }
+
+        return $balance;
     }
 
     /**
@@ -240,8 +267,8 @@ class ClampCompensationReservationsPlugin
         return json_encode([
             $incrementId,
             (int)$reservation->getStockId(),
-            $reservation->getSku(),
-            (string)$reservation->getSourceCode(),
+            mb_strtolower($reservation->getSku(), 'UTF-8'),
+            mb_strtolower((string)$reservation->getSourceCode(), 'UTF-8'),
         ]);
     }
 
