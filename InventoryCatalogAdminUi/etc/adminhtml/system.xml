@@ -71,6 +71,7 @@
                 <field id="reconcile_sweep_cron" translate="label" type="text" sortOrder="40" showInDefault="1"
                        showInWebsite="0" showInStore="0" canRestore="1">
                     <label>Reconciliation sweep schedule (cron expression)</label>
+                    <backend_model>Magento\InventoryCatalogAdminUi\Model\Config\Backend\CronExpression</backend_model>
                     <depends>
                         <field id="reconcile_sweep_enabled">1</field>
                     </depends>
@@ -94,6 +95,7 @@
                 <field id="oversell_sweep_cron" translate="label" type="text" sortOrder="70" showInDefault="1"
                        showInWebsite="0" showInStore="0" canRestore="1">
                     <label>Oversold stock sweep schedule (cron expression)</label>
+                    <backend_model>Magento\InventoryCatalogAdminUi\Model\Config\Backend\CronExpression</backend_model>
                     <depends>
                         <field id="oversell_sweep_enabled">1</field>
                     </depends>
