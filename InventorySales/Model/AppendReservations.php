@@ -101,7 +101,7 @@ class AppendReservations
         $websiteCode = $this->websiteRepository->getById($websiteId)->getCode();
         $stockId = (int)$this->stockByWebsiteIdResolver->execute((int)$websiteId)->getStockId();
         // clean inventory caches before checking salability and placing reservations to prevent overselling
-        $this->cache->clean(array_keys($itemsBySku), $stockId);
+        $this->cache->clean(array_map('strval', array_keys($itemsBySku)), $stockId);
         $this->checkItemsQuantity->execute($itemsBySku, $stockId);
 
         /** @var SalesEventExtensionInterface */
