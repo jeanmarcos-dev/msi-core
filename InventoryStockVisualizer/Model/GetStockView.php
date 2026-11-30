@@ -40,6 +40,7 @@ class GetStockView implements GetStockViewInterface
      * @param SourceViewBuilder $sourceViewBuilder
      * @param CompositeViewBuilder $compositeViewBuilder
      * @param IsProductSalableInterface $isProductSalable
+     * @SuppressWarnings(PHPMD.ExcessiveParameterList)
      */
     public function __construct(
         private readonly GetProductSalableQtyInterface $getProductSalableQty,
