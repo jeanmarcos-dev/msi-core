@@ -105,19 +105,21 @@ class GetSourceDeductionRequestFromSourceSelection
             ]
         ]);
 
-        /** @var SalesEventExtensionInterface */
-        $salesEventExtension = $this->salesEventExtensionFactory->create([
-            'data' => ['objectIncrementId' => (string)$order->getIncrementId()]
-        ]);
-
-        $salesEvent = $this->salesEventFactory->create([
-            'type' => SalesEventInterface::EVENT_CREDITMEMO_CREATED,
-            'objectType' => SalesEventInterface::OBJECT_TYPE_ORDER,
-            'objectId' => (string)$order->getEntityId()
-        ]);
-        $salesEvent->setExtensionAttributes($salesEventExtension);
-
         foreach ($this->getItemsPerSource($sourceSelectionResult->getSourceSelectionItems()) as $sourceCode => $items) {
+            $salesEventExtension = $this->salesEventExtensionFactory->create([
+                'data' => [
+                    'objectIncrementId' => (string)$order->getIncrementId(),
+                    'source_code' => (string)$sourceCode,
+                ]
+            ]);
+
+            $salesEvent = $this->salesEventFactory->create([
+                'type' => SalesEventInterface::EVENT_CREDITMEMO_CREATED,
+                'objectType' => SalesEventInterface::OBJECT_TYPE_ORDER,
+                'objectId' => (string)$order->getEntityId()
+            ]);
+            $salesEvent->setExtensionAttributes($salesEventExtension);
+
             /** @var SourceDeductionRequestInterface[] $sourceDeductionRequests */
             $sourceDeductionRequests[] = $this->sourceDeductionRequestFactory->create([
                 'sourceCode' => $sourceCode,

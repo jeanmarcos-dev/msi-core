@@ -64,7 +64,7 @@ $check('T1 salable stock6 (cross-stock)', 0.0, $getSalableQty->execute('SLR-1', 
 
 echo "== T2: ship ALL 7 from slr_b (reserved mostly on slr_a) ==\n";
 $ship($order1, 'slr_b');
-$check('T2 compensation to original sources', ['slr_a:-5', 'slr_b:-2', 'slr_a:5', 'slr_b:2'], $ledger($inc1));
+$check('T2 compensation to original sources', ['slr_a:-5', 'slr_b:-2', 'slr_b:2', 'slr_a:5'], $ledger($inc1));
 $check('T2 physical qty', ['slr_a' => 5.0, 'slr_b' => 3.0], $sourceQty('SLR-1'));
 $check('T2 salable stock5', 8.0, $getSalableQty->execute('SLR-1', $slrStock));
 $check('T2 salable stock6 recovered', 5.0, $getSalableQty->execute('SLR-1', $slrSibling));

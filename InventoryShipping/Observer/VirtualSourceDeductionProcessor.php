@@ -145,10 +145,25 @@ class VirtualSourceDeductionProcessor implements ObserverInterface
                 'qty' => $item->getQty()
             ]);
         }
+        $salesEvent = $sourceDeductionRequest->getSalesEvent();
+        $sourceCode = $sourceDeductionRequest->getSourceCode();
+        if ($sourceCode !== '') {
+            $extensionAttributes = $salesEvent->getExtensionAttributes();
+            $extensionData = $extensionAttributes !== null ? $extensionAttributes->__toArray() : [];
+            $extensionData['source_code'] = $sourceCode;
+            $salesEvent = $this->salesEventFactory->create([
+                'type' => $salesEvent->getType(),
+                'objectType' => $salesEvent->getObjectType(),
+                'objectId' => $salesEvent->getObjectId(),
+            ]);
+            $salesEvent->setExtensionAttributes(
+                $this->salesEventExtensionFactory->create(['data' => $extensionData])
+            );
+        }
         $this->placeReservationsForSalesEvent->execute(
             $items,
             $sourceDeductionRequest->getSalesChannel(),
-            $sourceDeductionRequest->getSalesEvent()
+            $salesEvent
         );
     }
 
