@@ -11,6 +11,7 @@ use Magento\CatalogInventory\Api\Data\StockItemInterface;
 use Magento\CatalogInventory\Api\StockConfigurationInterface;
 use Magento\CatalogInventory\Api\StockItemRepositoryInterface;
 use Magento\CatalogInventory\Model\Spi\StockRegistryProviderInterface;
+use Magento\Framework\App\ResourceConnection;
 
 /**
  * Serve a stock item read by id from MSI.
@@ -20,13 +21,17 @@ use Magento\CatalogInventory\Model\Spi\StockRegistryProviderInterface;
  */
 class AdaptGetStockItemPlugin
 {
+    private const LEGACY_TABLE = 'cataloginventory_stock_item';
+
     /**
      * @param StockRegistryProviderInterface $stockRegistryProvider
      * @param StockConfigurationInterface $stockConfiguration
+     * @param ResourceConnection $resourceConnection
      */
     public function __construct(
         private readonly StockRegistryProviderInterface $stockRegistryProvider,
-        private readonly StockConfigurationInterface $stockConfiguration
+        private readonly StockConfigurationInterface $stockConfiguration,
+        private readonly ResourceConnection $resourceConnection
     ) {
     }
 
@@ -44,11 +49,39 @@ class AdaptGetStockItemPlugin
         callable $proceed,
         $stockItemId
     ): StockItemInterface {
+        $productId = $this->resolveProductId((int) $stockItemId);
         $stockItem = $this->stockRegistryProvider->getStockItem(
-            (int) $stockItemId,
+            $productId,
             $this->stockConfiguration->getDefaultScopeId()
         );
 
         return $stockItem->getItemId() ? $stockItem : $proceed($stockItemId);
+    }
+
+    /**
+     * Resolve legacy stock item_id to its product_id when a legacy row exists, else fall back to the id itself.
+     *
+     * @param int $stockItemId
+     * @return int
+     */
+    private function resolveProductId(int $stockItemId): int
+    {
+        if ($stockItemId <= 0) {
+            return $stockItemId;
+        }
+
+        $connection = $this->resourceConnection->getConnection();
+        $tableName = $this->resourceConnection->getTableName(self::LEGACY_TABLE);
+        if (!$connection->isTableExists($tableName)) {
+            return $stockItemId;
+        }
+
+        $select = $connection->select()
+            ->from($tableName, ['product_id'])
+            ->where('item_id = ?', $stockItemId)
+            ->limit(1);
+        $productId = $connection->fetchOne($select);
+
+        return $productId !== false ? (int) $productId : $stockItemId;
     }
 }
