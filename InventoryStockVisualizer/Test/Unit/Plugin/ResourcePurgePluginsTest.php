@@ -33,9 +33,8 @@ class ResourcePurgePluginsTest extends TestCase
 
         $plugin = new PurgeOnBulkInventoryTransfer($enabled, $dispatch, $this->createMock(LoggerInterface::class));
 
-        self::assertSame(
-            2,
-            $plugin->afterExecute($this->createMock(BulkInventoryTransfer::class), 2, ['SKU-1', 'SKU-2'])
+        self::assertNull(
+            $plugin->afterExecute($this->createMock(BulkInventoryTransfer::class), null, ['SKU-1', 'SKU-2'])
         );
     }
 

@@ -30,17 +30,17 @@ class PurgeOnBulkInventoryTransfer
     }
 
     /**
-     * Purge affected SKUs when the transfer updated at least one source item.
+     * Purge affected SKUs after a bulk inventory transfer completes.
      *
      * @param BulkInventoryTransfer $subject
-     * @param int $result
+     * @param mixed $result
      * @param string[] $skus
-     * @return int
+     * @return mixed
      * @SuppressWarnings(PHPMD.UnusedFormalParameter)
      */
-    public function afterExecute(BulkInventoryTransfer $subject, int $result, array $skus): int
+    public function afterExecute(BulkInventoryTransfer $subject, $result, array $skus)
     {
-        if ($result <= 0 || empty($skus)) {
+        if (empty($skus)) {
             return $result;
         }
 
