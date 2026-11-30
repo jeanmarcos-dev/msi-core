@@ -319,10 +319,21 @@ class StockRegistryProvider implements StockRegistryProviderInterface
      */
     private function getSkus(array $productIds): array
     {
+        $productIds = array_values(array_unique($productIds));
+        if ($productIds === []) {
+            return [];
+        }
+
         try {
             return $this->getSkusByProductIds->execute($productIds);
         } catch (LocalizedException $e) {
-            return [];
+            if (count($productIds) === 1) {
+                return [];
+            }
+            $midpoint = intdiv(count($productIds), 2);
+
+            return $this->getSkus(array_slice($productIds, 0, $midpoint))
+                + $this->getSkus(array_slice($productIds, $midpoint));
         }
     }
 }

@@ -81,15 +81,21 @@ class ClampCompensationReservationsPluginTest extends TestCase
             ->willReturn($this->createMock(ReservationInterface::class));
 
         $this->orderBalanceGuard = $this->createMock(OrderBalanceGuard::class);
-        $this->orderBalanceGuard->method('lock')->willReturnCallback(function (array $groups) {
-            $this->events[] = 'lock';
-            $balances = [];
-            foreach ($groups as $key => $group) {
-                $row = $group['sku'] . '@' . $group['source_code'];
-                $balances[$key] = array_key_exists($row, $this->committed) ? $this->committed[$row] : $group['ledger'];
+        $this->orderBalanceGuard->method('lock')->willReturnCallback(
+            function (array $groups, ?callable $resolve = null) {
+                $this->events[] = 'lock';
+                $balances = [];
+                foreach ($groups as $key => $group) {
+                    $row = $group['sku'] . '@' . $group['source_code'];
+                    if (array_key_exists($row, $this->committed)) {
+                        $balances[$key] = $this->committed[$row];
+                    } else {
+                        $balances[$key] = $resolve !== null ? $resolve($group) : 0.0;
+                    }
+                }
+                return $balances;
             }
-            return $balances;
-        });
+        );
 
         $connection = $this->createMock(AdapterInterface::class);
         $connection->method('beginTransaction')->willReturnCallback(function () use ($connection) {
@@ -201,10 +207,23 @@ class ClampCompensationReservationsPluginTest extends TestCase
         self::assertCount(1, $this->appended);
     }
 
-    public function testLocksEveryReleasedGroupWithItsLedger(): void
+    public function testMatchesLedgerAndGroupKeysCaseInsensitively(): void
+    {
+        $this->givenBalance(['SKU-1' => ['SLR_A' => -5.0]]);
+        $this->reservationBuilder->expects(self::once())->method('setQuantity')->with(2.0)->willReturnSelf();
+
+        $this->invokePlugin([
+            $this->reservation(3.0, 'sku-1', 'slr_a'),
+            $this->reservation(4.0, 'SKU-1', 'SLR_A'),
+        ]);
+
+        self::assertCount(2, $this->appended);
+    }
+
+    public function testLocksEveryReleasedGroup(): void
     {
         $this->givenBalance(['sku-1' => ['source-a' => -5.0, '' => -1.0]]);
-        $this->expectLockOf([$this->group('sku-1', 'source-a', -5.0), $this->group('sku-1', '', -1.0)]);
+        $this->expectLockOf([$this->group('sku-1', 'source-a'), $this->group('sku-1', '')], [-5.0, -1.0]);
 
         $this->invokePlugin([
             $this->reservation(1.0, 'sku-1', 'source-a'),
@@ -218,7 +237,7 @@ class ClampCompensationReservationsPluginTest extends TestCase
     public function testLocksTheDemandGroupsOfABatchThatCarriesARelease(): void
     {
         $this->givenBalance(['sku-1' => ['source-a' => -3.0, 'source-b' => -2.0]]);
-        $this->expectLockOf([$this->group('sku-1', 'source-a', -3.0), $this->group('sku-1', 'source-b', -2.0)]);
+        $this->expectLockOf([$this->group('sku-1', 'source-a'), $this->group('sku-1', 'source-b')], [-3.0, -2.0]);
 
         $reservations = [$this->reservation(3.0, 'sku-1', 'source-a'), $this->reservation(-3.0, 'sku-1', 'source-b')];
         $this->invokePlugin($reservations);
@@ -242,9 +261,19 @@ class ClampCompensationReservationsPluginTest extends TestCase
         $this->assertTransferFails();
     }
 
-    public function testClampsToTheCommittedBalanceWhenItIsBelowTheLedger(): void
+    public function testUsesAuthoritativeCommittedBalanceWithoutReadingStaleLedger(): void
     {
-        $this->givenBalance(['sku-1' => ['source-a' => -5.0]]);
+        $this->getOrderReservationBalance->expects(self::never())->method('execute');
+        $this->givenCommitted('sku-1', 'source-a', -5.0);
+
+        $release = $this->reservation(5.0, 'sku-1', 'source-a');
+        $this->invokePlugin([$release]);
+
+        self::assertSame([$release], $this->appended);
+    }
+
+    public function testClampsToTheCommittedBalanceWhenItIsBelowRequested(): void
+    {
         $this->givenCommitted('sku-1', 'source-a', -2.0);
         $this->reservationBuilder->expects(self::once())->method('setQuantity')->with(2.0)->willReturnSelf();
 
@@ -253,21 +282,10 @@ class ClampCompensationReservationsPluginTest extends TestCase
         self::assertCount(1, $this->appended);
     }
 
-    public function testClampsToTheLedgerWhenItIsBelowTheCommittedBalance(): void
+    public function testFailsPureCompensationBatchAndLogsErrorWhenGroupStaysLocked(): void
     {
-        $this->givenBalance([]);
-        $this->givenCommitted('sku-1', 'source-a', -1.0);
-        $this->reservationBuilder->expects(self::never())->method('build');
-
-        $this->invokePlugin([$this->reservation(1.0, 'sku-1', 'source-a')]);
-
-        self::assertNull($this->appended);
-    }
-
-    public function testDropsTheReleasesOfAGroupThatStaysLockedAndLogsAnError(): void
-    {
-        $this->givenBalance(['sku-1' => ['source-a' => -1.0], 'sku-2' => ['source-a' => -1.0]]);
         $this->givenCommitted('sku-1', 'source-a', null);
+        $this->givenCommitted('sku-2', 'source-a', -1.0);
         $locked = $this->reservation(1.0, 'sku-1', 'source-a');
         $free = $this->reservation(1.0, 'sku-2', 'source-a');
         $this->logger->expects(self::once())->method('error')->with(
@@ -279,9 +297,15 @@ class ClampCompensationReservationsPluginTest extends TestCase
                 && is_float($context['waited_seconds']))
         );
 
-        $this->invokePlugin([$locked, $free]);
+        try {
+            $this->invokePlugin([$locked, $free]);
+            self::fail('the batch must fail when a balance row stays locked');
+        } catch (CouldNotSaveException $e) {
+            self::assertStringContainsString(self::INCREMENT_ID, $e->getMessage());
+        }
 
-        self::assertSame([$free], $this->appended);
+        self::assertNull($this->appended);
+        self::assertSame(['begin', 'lock', 'rollback'], $this->events);
     }
 
     public function testWritesInsideOneTransaction(): void
@@ -328,13 +352,13 @@ class ClampCompensationReservationsPluginTest extends TestCase
         $this->committed[$sku . '@' . $source] = $balance;
     }
 
-    private function expectLockOf(array $groups): void
+    private function expectLockOf(array $groups, array $balances): void
     {
         $this->orderBalanceGuard->expects(self::once())
             ->method('lock')
             ->with(self::callback(static fn (array $locked) => array_values($locked) === $groups))
             ->willReturnCallback(
-                static fn (array $locked) => array_map(static fn (array $group) => $group['ledger'], $locked)
+                static fn (array $locked) => array_combine(array_keys($locked), $balances)
             );
     }
 
@@ -354,14 +378,13 @@ class ClampCompensationReservationsPluginTest extends TestCase
         self::assertSame(['begin', 'lock', 'rollback'], $this->events);
     }
 
-    private function group(string $sku, string $source, float $ledger): array
+    private function group(string $sku, string $source): array
     {
         return [
             'object_increment_id' => self::INCREMENT_ID,
             'stock_id' => self::STOCK_ID,
             'sku' => $sku,
             'source_code' => $source,
-            'ledger' => $ledger,
         ];
     }
 

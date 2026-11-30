@@ -68,16 +68,18 @@ class ClampCompensationReservationsPlugin
         $connection = $this->resourceConnection->getConnection();
         $connection->beginTransaction();
         try {
-            $groups = $this->withLedger($groups);
             $started = microtime(true);
-            $committed = $this->orderBalanceGuard->lock($groups);
+            $committed = $this->orderBalanceGuard->lock(
+                $groups,
+                fn (array $group): float => $this->readGroupLedger($group)
+            );
             $waited = microtime(true) - $started;
-            $this->assertWholeWhenItCarriesDemand($reservations, $groups, $committed);
+            $this->assertAllLocked($reservations, $groups, $committed, $waited);
 
             $consumed = [];
             $result = [];
             foreach ($reservations as $reservation) {
-                $clamped = $this->clamp($reservation, $groups, $committed, $consumed, $waited);
+                $clamped = $this->clamp($reservation, $committed, $consumed);
                 if ($clamped !== null) {
                     $result[] = $clamped;
                 }
@@ -121,54 +123,61 @@ class ClampCompensationReservationsPlugin
     }
 
     /**
-     * Add to every group the balance its reservations show.
+     * Read the reservation ledger balance of a single unseeded group.
      *
-     * @param array $groups
-     * @return array
+     * @param array $group
+     * @return float
      */
-    private function withLedger(array $groups): array
+    private function readGroupLedger(array $group): float
     {
-        $orders = [];
-        foreach ($groups as $group) {
-            $order = $group['object_increment_id'] . '|' . $group['stock_id'];
-            $orders[$order]['object_increment_id'] = $group['object_increment_id'];
-            $orders[$order]['stock_id'] = $group['stock_id'];
-            $orders[$order]['skus'][$group['sku']] = $group['sku'];
+        $ledger = $this->getOrderReservationBalance->execute(
+            $group['object_increment_id'],
+            [$group['sku']],
+            $group['stock_id']
+        );
+
+        return $this->sumLedgerBalance($ledger, (string)$group['sku'], (string)$group['source_code']);
+    }
+
+    /**
+     * Sum ledger entries matching the target SKU and source code case-insensitively.
+     *
+     * @param array $ledger
+     * @param string $targetSku
+     * @param string $targetSource
+     * @return float
+     */
+    private function sumLedgerBalance(array $ledger, string $targetSku, string $targetSource): float
+    {
+        $normalizedSku = mb_strtolower($targetSku, 'UTF-8');
+        $normalizedSource = mb_strtolower($targetSource, 'UTF-8');
+        $balance = 0.0;
+        foreach ($ledger as $sku => $bySource) {
+            if (mb_strtolower((string)$sku, 'UTF-8') !== $normalizedSku) {
+                continue;
+            }
+            foreach ($bySource as $sourceCode => $quantity) {
+                if (mb_strtolower((string)$sourceCode, 'UTF-8') === $normalizedSource) {
+                    $balance += (float)$quantity;
+                }
+            }
         }
 
-        $ledgers = [];
-        foreach ($orders as $order => $request) {
-            $ledgers[$order] = $this->getOrderReservationBalance->execute(
-                $request['object_increment_id'],
-                array_values($request['skus']),
-                $request['stock_id']
-            );
-        }
-
-        foreach ($groups as $key => $group) {
-            $order = $group['object_increment_id'] . '|' . $group['stock_id'];
-            $groups[$key]['ledger'] = (float)($ledgers[$order][$group['sku']][$group['source_code']] ?? 0.0);
-        }
-
-        return $groups;
+        return $balance;
     }
 
     /**
      * Return the reservation as-is, clamped, or null when it must be dropped.
      *
      * @param ReservationInterface $reservation
-     * @param array $groups
      * @param array $committed
      * @param array $consumed
-     * @param float $waited
      * @return ReservationInterface|null
      */
     private function clamp(
         ReservationInterface $reservation,
-        array $groups,
         array $committed,
-        array &$consumed,
-        float $waited
+        array &$consumed
     ): ?ReservationInterface {
         $requested = $reservation->getQuantity();
         if ($requested <= 0) {
@@ -182,14 +191,7 @@ class ClampCompensationReservationsPlugin
         $key = $this->balanceKey($incrementId, $reservation);
         $sku = $reservation->getSku();
         $sourceKey = (string)$reservation->getSourceCode();
-
-        $balance = $committed[$key] ?? null;
-        if ($balance === null) {
-            $this->traceUnlocked($incrementId, $reservation, $requested, $waited);
-            return null;
-        }
-
-        $existing = max($balance, $groups[$key]['ledger']);
+        $existing = (float)($committed[$key] ?? 0.0);
         $allowed = max(0.0, -$existing) - ($consumed[$key] ?? 0.0);
         $take = min($requested, max(0.0, $allowed));
 
@@ -216,30 +218,41 @@ class ClampCompensationReservationsPlugin
     }
 
     /**
-     * Refuse a batch that moves an order's demand when one of its groups could not be locked.
+     * Refuse the batch when any group's balance row could not be locked.
      *
      * @param ReservationInterface[] $reservations
      * @param array $groups
      * @param array $committed
+     * @param float $waited
      * @return void
      * @throws CouldNotSaveException
      */
-    private function assertWholeWhenItCarriesDemand(array $reservations, array $groups, array $committed): void
+    private function assertAllLocked(array $reservations, array $groups, array $committed, float $waited): void
     {
         $locked = array_keys(array_filter($committed, static fn (?float $balance) => $balance === null));
         if (!$locked) {
             return;
         }
+
+        $lockedSet = array_flip($locked);
         foreach ($reservations as $reservation) {
-            if ($reservation->getQuantity() < 0
-                && $this->reservationOrderIncrementId->execute($reservation) !== null
-            ) {
-                throw new CouldNotSaveException(__(
-                    'The reservation balance of order %1 stayed locked by another operation. Try again.',
-                    $groups[$locked[0]]['object_increment_id']
-                ));
+            if ($reservation->getQuantity() <= 0) {
+                continue;
+            }
+            $incrementId = $this->reservationOrderIncrementId->execute($reservation);
+            if ($incrementId === null) {
+                continue;
+            }
+            $key = $this->balanceKey($incrementId, $reservation);
+            if (isset($lockedSet[$key])) {
+                $this->traceUnlocked($incrementId, $reservation, $reservation->getQuantity(), $waited);
             }
         }
+
+        throw new CouldNotSaveException(__(
+            'The reservation balance of order %1 stayed locked by another operation. Try again.',
+            $groups[$locked[0]]['object_increment_id']
+        ));
     }
 
     /**
@@ -254,8 +267,8 @@ class ClampCompensationReservationsPlugin
         return json_encode([
             $incrementId,
             (int)$reservation->getStockId(),
-            $reservation->getSku(),
-            (string)$reservation->getSourceCode(),
+            mb_strtolower($reservation->getSku(), 'UTF-8'),
+            mb_strtolower((string)$reservation->getSourceCode(), 'UTF-8'),
         ]);
     }
 

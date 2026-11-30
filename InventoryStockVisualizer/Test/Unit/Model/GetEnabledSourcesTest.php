@@ -10,6 +10,7 @@ namespace Magento\InventoryStockVisualizer\Test\Unit\Model;
 use Magento\InventoryApi\Api\Data\SourceInterface;
 use Magento\InventoryApi\Api\GetSourcesAssignedToStockOrderedByPriorityInterface;
 use Magento\InventoryStockVisualizer\Model\GetEnabledSources;
+use Magento\InventoryStockVisualizer\Model\SourceKey;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
@@ -55,8 +56,8 @@ class GetEnabledSourcesTest extends TestCase
 
         $this->assertSame(
             [
-                ['code' => 'slr_a', 'name' => 'Source A'],
-                ['code' => 'slr_b', 'name' => 'slr_b'],
+                ['code' => SourceKey::forCode('slr_a'), 'name' => 'Source A'],
+                ['code' => SourceKey::forCode('slr_b'), 'name' => ''],
             ],
             $this->model->execute(2)
         );

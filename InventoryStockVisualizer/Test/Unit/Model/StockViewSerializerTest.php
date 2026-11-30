@@ -14,6 +14,7 @@ use Magento\InventoryStockVisualizer\Model\Data\SourceView;
 use Magento\InventoryStockVisualizer\Model\Data\StockView;
 use Magento\InventoryStockVisualizer\Model\LevelResolver;
 use Magento\InventoryStockVisualizer\Model\ResolveDisplayConfig;
+use Magento\InventoryStockVisualizer\Model\SourceKey;
 use Magento\InventoryStockVisualizer\Model\StockViewSerializer;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -79,15 +80,37 @@ class StockViewSerializerTest extends TestCase
     public function testPerSourcePayload(): void
     {
         $this->config->method('getScope')->willReturn(Config::SCOPE_PER_SOURCE);
+        $this->config->method('hideEmptySources')->willReturn(false);
         $view = new StockView('SKU-1', 2, 15.0, true, [
             new SourceView('slr_a', 5.0, 'Source A'),
             new SourceView('slr_b', 10.0, 'Source B'),
         ]);
 
         $this->assertSame(
-            ['qty' => 15.0, 'sources' => ['slr_a' => 5.0, 'slr_b' => 10.0]],
+            [
+                'qty' => 15.0,
+                'sources' => [
+                    SourceKey::forCode('slr_a') => 5.0,
+                    SourceKey::forCode('slr_b') => 10.0,
+                ],
+            ],
             $this->serializer()->serialize($view)
         );
+    }
+
+    public function testPerSourcePayloadOmitsEmptySourcesWhenConfigured(): void
+    {
+        $this->config->method('getScope')->willReturn(Config::SCOPE_PER_SOURCE);
+        $this->config->method('hideEmptySources')->willReturn(true);
+        $view = new StockView('SKU-1', 2, 5.0, true, [
+            new SourceView('slr_a', 5.0, 'Source A'),
+            new SourceView('slr_b', 0.0, 'Source B'),
+        ]);
+
+        $payload = $this->serializer()->serialize($view);
+        $this->assertSame([SourceKey::forCode('slr_a') => 5.0], $payload['sources']);
+        $this->assertArrayNotHasKey('slr_a', $payload['sources']);
+        $this->assertArrayNotHasKey('slr_b', $payload['sources']);
     }
 
     /**
@@ -140,7 +163,14 @@ class StockViewSerializerTest extends TestCase
             ->serialize($view);
 
         $this->assertSame(
-            ['level' => 'high', 'salable' => true, 'sources' => ['slr_a' => 'high', 'slr_b' => 'out']],
+            [
+                'level' => 'high',
+                'salable' => true,
+                'sources' => [
+                    SourceKey::forCode('slr_a') => 'high',
+                    SourceKey::forCode('slr_b') => 'out',
+                ],
+            ],
             $payload
         );
         $this->assertArrayNotHasKey('qty', $payload);

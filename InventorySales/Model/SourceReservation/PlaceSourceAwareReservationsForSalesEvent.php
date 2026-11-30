@@ -65,9 +65,16 @@ class PlaceSourceAwareReservationsForSalesEvent implements PlaceReservationsForS
         $objectIncrementId = ($eventData['object_increment_id'] ?? '') !== ''
             ? (string)$eventData['object_increment_id']
             : null;
+        $preferredSourceCode = $this->extractPreferredSourceCode($salesEvent);
 
         $reservations = [];
-        foreach ($this->getAllocationsBySku($qtysBySku, $stockId, $objectIncrementId) as $sku => $allocations) {
+        $allocationsBySku = $this->getAllocationsBySku(
+            $qtysBySku,
+            $stockId,
+            $objectIncrementId,
+            $preferredSourceCode
+        );
+        foreach ($allocationsBySku as $sku => $allocations) {
             foreach ($allocations as $allocation) {
                 $reservations[] = $this->reservationBuilder
                     ->setSku((string)$sku)
@@ -116,10 +123,15 @@ class PlaceSourceAwareReservationsForSalesEvent implements PlaceReservationsForS
      * @param array<string,float> $qtysBySku
      * @param int $stockId
      * @param string|null $objectIncrementId
+     * @param string|null $preferredSourceCode
      * @return array<string,array<int,array{source_code:string|null,quantity:float}>>
      */
-    private function getAllocationsBySku(array $qtysBySku, int $stockId, ?string $objectIncrementId): array
-    {
+    private function getAllocationsBySku(
+        array $qtysBySku,
+        int $stockId,
+        ?string $objectIncrementId,
+        ?string $preferredSourceCode = null
+    ): array {
         if ($objectIncrementId === null) {
             return $this->getStockScopedAllocations($qtysBySku);
         }
@@ -134,9 +146,32 @@ class PlaceSourceAwareReservationsForSalesEvent implements PlaceReservationsForS
 
         return $this->mergeAllocations(
             $allocations,
-            $this->distributeCompensationToSources->execute($release, $stockId, $objectIncrementId),
+            $this->distributeCompensationToSources->execute(
+                $release,
+                $stockId,
+                $objectIncrementId,
+                $preferredSourceCode
+            ),
             1.0
         );
+    }
+
+    /**
+     * Extract the deducted source code carried on the sales event extension attributes, if any.
+     *
+     * @param SalesEventInterface $salesEvent
+     * @return string|null
+     */
+    private function extractPreferredSourceCode(SalesEventInterface $salesEvent): ?string
+    {
+        $extensionAttributes = $salesEvent->getExtensionAttributes();
+        if ($extensionAttributes === null) {
+            return null;
+        }
+        $extensionData = $extensionAttributes->__toArray();
+        $sourceCode = $extensionData['source_code'] ?? $extensionData['sourceCode'] ?? null;
+
+        return is_string($sourceCode) && $sourceCode !== '' ? $sourceCode : null;
     }
 
     /**

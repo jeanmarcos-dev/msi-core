@@ -41,7 +41,11 @@ class InventoryLockName
     public function build(string $family, string ...$parts): string
     {
         $key = '';
-        foreach ([$this->prefix(), ...$parts] as $value) {
+        $normalizedParts = array_map(
+            static fn (string $part): string => mb_strtolower($part, 'UTF-8'),
+            $parts
+        );
+        foreach ([$this->prefix(), ...$normalizedParts] as $value) {
             $key .= strlen($value) . ':' . $value;
         }
 

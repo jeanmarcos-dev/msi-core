@@ -14,6 +14,7 @@ use Magento\InventoryCatalog\Model\GetStockIdForCurrentWebsite;
 use Magento\InventoryStockVisualizer\Api\GetStockViewInterface;
 use Magento\InventoryStockVisualizer\Controller\FragmentResponder;
 use Magento\InventoryStockVisualizer\Model\Config;
+use Magento\InventoryStockVisualizer\Model\Product\IsStorefrontAccessible;
 use Magento\InventoryStockVisualizer\Model\StockViewSerializer;
 
 /**
@@ -28,6 +29,7 @@ class View implements HttpGetActionInterface
      * @param StockViewSerializer $stockViewSerializer
      * @param GetStockIdForCurrentWebsite $getStockIdForCurrentWebsite
      * @param FragmentResponder $responder
+     * @param IsStorefrontAccessible $isStorefrontAccessible
      */
     public function __construct(
         private readonly RequestInterface $request,
@@ -35,7 +37,8 @@ class View implements HttpGetActionInterface
         private readonly GetStockViewInterface $getStockView,
         private readonly StockViewSerializer $stockViewSerializer,
         private readonly GetStockIdForCurrentWebsite $getStockIdForCurrentWebsite,
-        private readonly FragmentResponder $responder
+        private readonly FragmentResponder $responder,
+        private readonly IsStorefrontAccessible $isStorefrontAccessible
     ) {
     }
 
@@ -56,7 +59,7 @@ class View implements HttpGetActionInterface
             $sku = $this->responder->resolveSkuFromProductId((int) $this->request->getParam('product_id'));
         }
 
-        if (!$this->config->isEnabled() || $sku === '') {
+        if (!$this->config->isEnabled() || $sku === '' || !$this->isStorefrontAccessible->execute($sku, true)) {
             return $this->responder->uncacheable($result, null);
         }
 
@@ -71,6 +74,10 @@ class View implements HttpGetActionInterface
 
         if ($productId <= 0) {
             return $this->responder->uncacheable($result, null);
+        }
+
+        if (!$this->responder->hasValidConfigVersion($this->request)) {
+            return $this->responder->uncacheable($result, $data);
         }
 
         return $this->responder->cacheable($result, [$productId], $data);

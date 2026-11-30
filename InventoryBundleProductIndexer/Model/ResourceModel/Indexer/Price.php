@@ -1,12 +1,13 @@
 <?php
 /**
- * Copyright 2026 Jeanmarcos Juarez
- * SPDX-License-Identifier: OSL-3.0 OR AFL-3.0
+ * Copyright 2015 Adobe
+ * All Rights Reserved.
  */
 declare(strict_types=1);
 
 namespace Magento\InventoryBundleProductIndexer\Model\ResourceModel\Indexer;
 
+use Magento\Bundle\Model\ResourceModel\Indexer\Price as BundlePriceIndexer;
 use Magento\Bundle\Model\ResourceModel\Indexer\SelectionPriceModifierInterface;
 use Magento\Catalog\Api\Data\ProductInterface;
 use Magento\Catalog\Model\Indexer\Product\Price\TableMaintainer;
@@ -39,7 +40,7 @@ use Magento\Store\Model\Indexer\WebsiteDimensionProvider;
  * @SuppressWarnings(PHPMD.ExcessiveClassLength)
  * @SuppressWarnings(PHPMD.TooManyFields)
  */
-class Price implements DimensionalIndexerInterface
+class Price extends BundlePriceIndexer implements DimensionalIndexerInterface
 {
     /**
      * @var IndexTableStructureFactory

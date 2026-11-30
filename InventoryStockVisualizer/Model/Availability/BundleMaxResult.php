@@ -18,10 +18,12 @@ class BundleMaxResult
     /**
      * @param int|null $max
      * @param int[] $productIds
+     * @param bool $cacheable
      */
     public function __construct(
         private readonly ?int $max,
-        private readonly array $productIds
+        private readonly array $productIds,
+        private readonly bool $cacheable = true
     ) {
     }
 
@@ -43,5 +45,15 @@ class BundleMaxResult
     public function getProductIds(): array
     {
         return $this->productIds;
+    }
+
+    /**
+     * Whether the fragment produced for this selection may be cached publicly.
+     *
+     * @return bool
+     */
+    public function isCacheable(): bool
+    {
+        return $this->cacheable;
     }
 }

@@ -170,6 +170,52 @@ class DistributeCompensationToSourcesTest extends TestCase
         self::assertSame([], $this->model->execute([], self::STOCK_ID, self::INCREMENT_ID));
     }
 
+    public function testReleasesPreferredSourceBeforeHigherPrioritySource(): void
+    {
+        $this->givenPriorityOrder(['source-a', 'source-b']);
+        $this->givenPendingBalances(['sku-1' => ['source-a' => -3.0, 'source-b' => -2.0]]);
+
+        $result = $this->model->execute(['sku-1' => 2.0], self::STOCK_ID, self::INCREMENT_ID, 'source-b');
+
+        self::assertSame(
+            ['sku-1' => [['source_code' => 'source-b', 'quantity' => 2.0]]],
+            $result
+        );
+    }
+
+    public function testFallsBackToPriorityOrderAfterPreferredSourceBalanceIsExhausted(): void
+    {
+        $this->givenPriorityOrder(['source-a', 'source-b', 'source-c']);
+        $this->givenPendingBalances([
+            'sku-1' => ['source-a' => -3.0, 'source-b' => -2.0, 'source-c' => -4.0],
+        ]);
+
+        $result = $this->model->execute(['sku-1' => 5.0], self::STOCK_ID, self::INCREMENT_ID, 'source-c');
+
+        self::assertSame(
+            [
+                'sku-1' => [
+                    ['source_code' => 'source-c', 'quantity' => 4.0],
+                    ['source_code' => 'source-a', 'quantity' => 1.0],
+                ],
+            ],
+            $result
+        );
+    }
+
+    public function testFallsBackToPriorityOrderWhenPreferredSourceHasNoPendingBalance(): void
+    {
+        $this->givenPriorityOrder(['source-a', 'source-b']);
+        $this->givenPendingBalances(['sku-1' => ['source-a' => -3.0, 'source-b' => -2.0]]);
+
+        $result = $this->model->execute(['sku-1' => 2.0], self::STOCK_ID, self::INCREMENT_ID, 'source-c');
+
+        self::assertSame(
+            ['sku-1' => [['source_code' => 'source-a', 'quantity' => 2.0]]],
+            $result
+        );
+    }
+
     /**
      * @param string[] $sourceCodes ordered by priority
      */

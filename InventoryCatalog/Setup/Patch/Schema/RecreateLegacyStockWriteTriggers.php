@@ -7,10 +7,8 @@ declare(strict_types=1);
 
 namespace Magento\InventoryCatalog\Setup\Patch\Schema;
 
-use Exception;
 use Magento\Framework\Setup\Patch\SchemaPatchInterface;
 use Magento\InventoryCatalog\Model\ResourceModel\LegacyStockWriteTriggers;
-use Psr\Log\LoggerInterface;
 
 /**
  * Replaces the legacy stock write triggers a store installed with an earlier release.
@@ -19,11 +17,9 @@ class RecreateLegacyStockWriteTriggers implements SchemaPatchInterface
 {
     /**
      * @param LegacyStockWriteTriggers $legacyStockWriteTriggers
-     * @param LoggerInterface $logger
      */
     public function __construct(
-        private readonly LegacyStockWriteTriggers $legacyStockWriteTriggers,
-        private readonly LoggerInterface $logger
+        private readonly LegacyStockWriteTriggers $legacyStockWriteTriggers
     ) {
     }
 
@@ -32,14 +28,8 @@ class RecreateLegacyStockWriteTriggers implements SchemaPatchInterface
      */
     public function apply()
     {
-        try {
+        if ($this->legacyStockWriteTriggers->hasAnyInstalled()) {
             $this->legacyStockWriteTriggers->install();
-        } catch (Exception $e) {
-            $this->logger->warning(
-                'Could not recreate the legacy stock write detection triggers, so the ones installed by an '
-                . 'earlier release stay in place. Grant the TRIGGER privilege and re-run setup:upgrade. '
-                . 'Reason: ' . $e->getMessage()
-            );
         }
 
         return $this;

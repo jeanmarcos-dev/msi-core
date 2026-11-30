@@ -21,6 +21,7 @@ use Magento\InventoryStockVisualizer\Model\Availability\GetBundleMaxSellable;
 use Magento\InventoryStockVisualizer\Model\Config;
 use Magento\InventoryStockVisualizer\Model\DisplayConfig;
 use Magento\InventoryStockVisualizer\Model\LevelResolver;
+use Magento\InventoryStockVisualizer\Model\Product\IsStorefrontAccessible;
 use Magento\InventoryStockVisualizer\Model\ResolveDisplayConfig;
 use Magento\PageCache\Model\Config as PageCacheConfig;
 use PHPUnit\Framework\TestCase;
@@ -65,14 +66,52 @@ class BundleMaxTest extends TestCase
         );
     }
 
-    private function payload(string $storeDisplayType, string $bundleDisplayType): array
+    public function testReturnsUncacheableNullWhenBundleModeIsNotMax(): void
     {
+        $result = $this->payload(
+            Config::DISPLAY_TYPE_LEVEL,
+            Config::DISPLAY_TYPE_LEVEL,
+            Config::COMPOSITE_MODE_STATUS
+        );
+
+        $this->assertNull($result);
+        $this->assertStringContainsString('no-store', $this->headers['Cache-Control']);
+        $this->assertArrayNotHasKey('X-Magento-Tags', $this->headers);
+    }
+
+    public function testRejectsMalformedSelectionsParameter(): void
+    {
+        $result = $this->payload(
+            Config::DISPLAY_TYPE_QUANTITY,
+            Config::DISPLAY_TYPE_QUANTITY,
+            Config::COMPOSITE_MODE_MAX,
+            '{"bad_key":-5}'
+        );
+
+        $this->assertNull($result);
+        $this->assertStringContainsString('no-store', $this->headers['Cache-Control']);
+        $this->assertArrayNotHasKey('X-Magento-Tags', $this->headers);
+    }
+
+    private function payload(
+        string $storeDisplayType,
+        string $bundleDisplayType,
+        string $bundleMode = Config::COMPOSITE_MODE_MAX,
+        ?string $selections = null
+    ): ?array {
         $config = $this->createStub(Config::class);
         $config->method('isEnabled')->willReturn(true);
         $config->method('getDisplayType')->willReturn($storeDisplayType);
+        $config->method('getBundleMode')->willReturn($bundleMode);
 
         $request = $this->createStub(RequestInterface::class);
-        $request->method('getParam')->willReturnCallback(fn (string $key) => $key === 'sku' ? self::SKU : null);
+        $request->method('getParam')->willReturnCallback(
+            fn (string $key) => match ($key) {
+                'sku' => self::SKU,
+                'selections' => $selections,
+                default => null,
+            }
+        );
         $stockId = $this->createStub(GetStockIdForCurrentWebsite::class);
         $stockId->method('execute')->willReturn(2);
         $getBundleMax = $this->createStub(GetBundleMaxSellable::class);
@@ -82,6 +121,8 @@ class BundleMaxTest extends TestCase
         $resolveDisplayConfig->method('forSku')->willReturn($displayConfig);
         $levelResolver = $this->createStub(LevelResolver::class);
         $levelResolver->method('resolve')->willReturn('low');
+        $isStorefrontAccessible = $this->createStub(IsStorefrontAccessible::class);
+        $isStorefrontAccessible->method('execute')->willReturn(true);
 
         $controller = new BundleMax(
             $request,
@@ -90,7 +131,8 @@ class BundleMaxTest extends TestCase
             $getBundleMax,
             $levelResolver,
             $resolveDisplayConfig,
-            $this->responder($config)
+            $this->responder($config),
+            $isStorefrontAccessible
         );
         $controller->execute();
 

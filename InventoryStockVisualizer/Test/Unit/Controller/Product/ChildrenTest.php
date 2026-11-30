@@ -21,6 +21,7 @@ use Magento\InventoryStockVisualizer\Model\Availability\GetGroupedSetsMax;
 use Magento\InventoryStockVisualizer\Model\Config;
 use Magento\InventoryStockVisualizer\Model\Data\StockView;
 use Magento\InventoryStockVisualizer\Model\DisplayConfig;
+use Magento\InventoryStockVisualizer\Model\Product\IsStorefrontAccessible;
 use Magento\InventoryStockVisualizer\Model\ResolveDisplayConfig;
 use Magento\InventoryStockVisualizer\Model\StockViewSerializer;
 use Magento\PageCache\Model\Config as PageCacheConfig;
@@ -100,6 +101,9 @@ class ChildrenTest extends TestCase
             )
         );
 
+        $isStorefrontAccessible = $this->createStub(IsStorefrontAccessible::class);
+        $isStorefrontAccessible->method('execute')->willReturn(true);
+
         $controller = new Children(
             $request,
             $config,
@@ -108,7 +112,8 @@ class ChildrenTest extends TestCase
             $stockId,
             $setsMax,
             $this->responder($config),
-            $resolveDisplayConfig
+            $resolveDisplayConfig,
+            $isStorefrontAccessible
         );
         $controller->execute();
     }
