@@ -27,6 +27,8 @@ class SnapshotSourceItemQty
     }
 
     /**
+     * Snapshot the effective per-source quantity for each SKU.
+     *
      * @param SourceItemInterface[] $sourceItems
      * @return array<string, float> old quantity keyed by "sku|source"
      */
@@ -43,7 +45,11 @@ class SnapshotSourceItemQty
         $snapshot = [];
         foreach (array_keys($skus) as $sku) {
             foreach ($this->getSourceItemsBySku->execute($sku) as $existing) {
-                $snapshot[$sku . '|' . (string) $existing->getSourceCode()] = (float) $existing->getQuantity();
+                $status = $existing->getStatus();
+                $effectiveQty = ($status !== null && (int) $status === SourceItemInterface::STATUS_OUT_OF_STOCK)
+                    ? 0.0
+                    : (float) $existing->getQuantity();
+                $snapshot[$sku . '|' . (string) $existing->getSourceCode()] = $effectiveQty;
             }
         }
 

@@ -16,6 +16,7 @@ use Magento\InventoryReservationsApi\Model\SourceReservationsConfig;
 use Magento\InventorySales\Model\ResourceModel\SourceReservation\GetReservationsQuantityBySkusAndSources;
 use Magento\InventorySales\Model\ResourceModel\SourceReservation\GetSourceItemQuantityBySkusAndSources;
 use Magento\InventorySalesApi\Api\GetProductSalableQtyInterface;
+use Magento\InventorySalesApi\Api\IsProductSalableInterface;
 use Magento\InventorySalesApi\Model\GetStockItemDataInterface;
 use Magento\InventoryStockVisualizer\Api\Data\ChildViewInterfaceFactory;
 use Magento\InventoryStockVisualizer\Api\Data\SourceViewInterfaceFactory;
@@ -90,6 +91,11 @@ class GetStockViewTest extends TestCase
     private $getCompositeChildren;
 
     /**
+     * @var IsProductSalableInterface|MockObject
+     */
+    private $isProductSalable;
+
+    /**
      * @var GetStockView
      */
     private $model;
@@ -114,6 +120,10 @@ class GetStockViewTest extends TestCase
         $this->getStockItemData = $this->createMock(GetStockItemDataInterface::class);
         $this->productRepository = $this->createMock(ProductRepositoryInterface::class);
         $this->getCompositeChildren = $this->createMock(GetCompositeChildren::class);
+        $this->isProductSalable = $this->createMock(IsProductSalableInterface::class);
+        $this->isProductSalable->method('execute')->willReturnCallback(
+            fn (string $sku, int $stockId): bool => $this->getProductSalableQty->execute($sku, $stockId) > 0.0
+        );
 
         // Composite types are not source-item managed; everything else behaves as stockable.
         $composite = ['configurable', 'grouped', 'bundle'];
@@ -178,7 +188,8 @@ class GetStockViewTest extends TestCase
             $this->isSourceItemManagementAllowed,
             $this->productRepository,
             $sourceViewBuilder,
-            $compositeViewBuilder
+            $compositeViewBuilder,
+            $this->isProductSalable
         );
     }
 
@@ -375,6 +386,63 @@ class GetStockViewTest extends TestCase
         $this->assertFalse($view->isAggregateOnly());
         $this->assertTrue($view->isSalable());
         $this->assertSame(9.0, $view->getSalableQty());
+    }
+
+    public function testUnmanagedZeroQtyProductReportsSalableTrue(): void
+    {
+        $this->config->method('getScope')->willReturn(Config::SCOPE_AGGREGATE);
+        $this->sourceReservationsConfig->method('isEnabled')->willReturn(false);
+        $this->getProductSalableQty->method('execute')->willReturn(0.0);
+        $this->isProductSalable = $this->createMock(IsProductSalableInterface::class);
+        $this->isProductSalable->method('execute')->with(self::SKU, self::STOCK_ID)->willReturn(true);
+
+        $stockViewFactory = $this->createMock(StockViewInterfaceFactory::class);
+        $stockViewFactory->method('create')->willReturnCallback(
+            static fn (array $args): StockView => new StockView(
+                $args['sku'],
+                $args['stockId'],
+                $args['salableQty'],
+                $args['sourceReservationsEnabled'],
+                $args['sources'] ?? [],
+                $args['salable'] ?? null,
+                $args['aggregateOnly'] ?? false,
+                $args['children'] ?? []
+            )
+        );
+        $eventManager = $this->createMock(EventManagerInterface::class);
+        $sourceViewFactory = $this->createMock(SourceViewInterfaceFactory::class);
+        $childViewFactory = $this->createMock(ChildViewInterfaceFactory::class);
+
+        $model = new GetStockView(
+            $this->getProductSalableQty,
+            $this->sourceReservationsConfig,
+            $this->config,
+            $stockViewFactory,
+            $eventManager,
+            $this->isSourceItemManagementAllowed,
+            $this->productRepository,
+            new SourceViewBuilder(
+                $this->getSourcesAssignedToStock,
+                $this->getSourceItemQuantity,
+                $this->getSourceReservations,
+                $sourceViewFactory
+            ),
+            new CompositeViewBuilder(
+                $this->getCompositeChildren,
+                $this->getProductSalableQty,
+                $this->getStockItemData,
+                $stockViewFactory,
+                $childViewFactory,
+                $eventManager,
+                $this->config
+            ),
+            $this->isProductSalable
+        );
+
+        $view = $model->execute(self::SKU, self::STOCK_ID, 'simple');
+
+        $this->assertTrue($view->isSalable());
+        $this->assertSame(0.0, $view->getSalableQty());
     }
 
     /**

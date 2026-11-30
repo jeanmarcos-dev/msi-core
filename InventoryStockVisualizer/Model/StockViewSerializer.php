@@ -50,6 +50,9 @@ class StockViewSerializer
         }
 
         $data = ['qty' => $view->getSalableQty()];
+        if ($view->isSalable() !== ($view->getSalableQty() > 0.0)) {
+            $data['salable'] = $view->isSalable();
+        }
 
         if ($this->config->getScope() === Config::SCOPE_PER_SOURCE) {
             $hideEmpty = $this->config->hideEmptySources();
@@ -109,9 +112,15 @@ class StockViewSerializer
      */
     private function serializeLevel(StockViewInterface $view, DisplayConfig $displayConfig): array
     {
+        $salable = $view->isSalable();
+        $level = $this->levelResolver->resolve($view->getSalableQty(), $displayConfig);
+        if ($salable && $level === Level::OUT) {
+            $level = Level::HIGH;
+        }
+
         $data = [
-            'level' => $this->levelResolver->resolve($view->getSalableQty(), $displayConfig),
-            'salable' => $view->getSalableQty() > 0.0,
+            'level' => $level,
+            'salable' => $salable,
         ];
 
         if ($this->config->getScope() === Config::SCOPE_PER_SOURCE) {

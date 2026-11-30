@@ -99,8 +99,7 @@ class PurgeOnSourceItemsSaveTest extends TestCase
         $this->resolveSkusToPurge->expects($this->once())->method('execute')->with($deltas)->willReturn(['SKU-1']);
         $this->dispatchPurge->expects($this->once())->method('execute')->with(['SKU-1']);
 
-        $this->plugin->beforeExecute($this->subject, $items);
-        $this->assertNull($this->plugin->afterExecute($this->subject, null, $items));
+        $this->plugin->aroundExecute($this->subject, static fn (array $saved) => null, $items);
     }
 
     public function testAPanelEnabledOnlyOnAStoreViewStillPurges(): void
@@ -113,8 +112,7 @@ class PurgeOnSourceItemsSaveTest extends TestCase
         $this->resolveSkusToPurge->method('execute')->willReturn(['SKU-1']);
         $this->dispatchPurge->expects($this->once())->method('execute')->with(['SKU-1']);
 
-        $this->plugin->beforeExecute($this->subject, $items);
-        $this->plugin->afterExecute($this->subject, null, $items);
+        $this->plugin->aroundExecute($this->subject, static fn (array $saved) => null, $items);
     }
 
     /**
@@ -130,8 +128,7 @@ class PurgeOnSourceItemsSaveTest extends TestCase
         $this->deltaBuilder->expects($this->never())->method('build');
         $this->dispatchPurge->expects($this->never())->method('execute');
 
-        $this->plugin->beforeExecute($this->subject, $items);
-        $this->plugin->afterExecute($this->subject, null, $items);
+        $this->plugin->aroundExecute($this->subject, static fn (array $saved) => null, $items);
     }
 
     /**
@@ -148,7 +145,39 @@ class PurgeOnSourceItemsSaveTest extends TestCase
         $this->resolveSkusToPurge->expects($this->never())->method('execute');
         $this->dispatchPurge->expects($this->never())->method('execute');
 
-        $this->plugin->beforeExecute($this->subject, $items);
-        $this->plugin->afterExecute($this->subject, null, $items);
+        $this->plugin->aroundExecute($this->subject, static fn (array $saved) => null, $items);
+    }
+
+    public function testExceptionDuringProceedDoesNotLeakStateToNextCall(): void
+    {
+        $items = [$this->createMock(SourceItemInterface::class)];
+        $this->enabledStores->method('execute')->willReturn([1]);
+        $this->snapshot->method('execute')
+            ->willReturnOnConsecutiveCalls(['SKU-1|slr_a' => 99.0], ['SKU-2|slr_a' => 5.0]);
+        $this->deltaBuilder->expects($this->once())
+            ->method('build')
+            ->with($items, ['SKU-2|slr_a' => 5.0])
+            ->willReturn([]);
+
+        $caught = $this->runFailingSave($items);
+        $this->assertSame('save failed', $caught);
+
+        $this->plugin->aroundExecute($this->subject, static fn (array $saved) => null, $items);
+    }
+
+    private function runFailingSave(array $items): ?string
+    {
+        try {
+            $this->plugin->aroundExecute($this->subject, [$this, 'failingProceed'], $items);
+        } catch (\RuntimeException $e) {
+            return $e->getMessage();
+        }
+
+        return null;
+    }
+
+    public function failingProceed(): void
+    {
+        throw new \RuntimeException('save failed');
     }
 }
