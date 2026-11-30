@@ -60,12 +60,9 @@ class Children implements HttpGetActionInterface
     public function execute(): Json
     {
         $result = $this->responder->create();
-        $sku = (string) $this->request->getParam('sku');
-        if ($sku === '') {
-            $sku = $this->responder->resolveSkuFromProductId((int) $this->request->getParam('product_id'));
-        }
+        $sku = $this->resolveSku();
 
-        if (!$this->config->isEnabled() || $sku === '' || !$this->isStorefrontAccessible->execute($sku, false)) {
+        if (!$this->isAccessible($sku)) {
             return $this->responder->uncacheable($result, null);
         }
 
@@ -96,6 +93,33 @@ class Children implements HttpGetActionInterface
             [...$this->responder->resolveProductIds([$sku]), ...$productIds],
             $data
         );
+    }
+
+    /**
+     * Resolve SKU from request parameters.
+     *
+     * @return string
+     */
+    private function resolveSku(): string
+    {
+        $sku = (string) $this->request->getParam('sku');
+
+        return $sku !== ''
+            ? $sku
+            : $this->responder->resolveSkuFromProductId((int) $this->request->getParam('product_id'));
+    }
+
+    /**
+     * Whether the feature is enabled and the SKU is accessible on the storefront.
+     *
+     * @param string $sku
+     * @return bool
+     */
+    private function isAccessible(string $sku): bool
+    {
+        return $this->config->isEnabled()
+            && $sku !== ''
+            && $this->isStorefrontAccessible->execute($sku, false);
     }
 
     /**
